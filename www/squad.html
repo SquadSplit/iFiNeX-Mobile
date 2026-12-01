@@ -661,7 +661,7 @@ async function ifxBoot(){
       applyMyAppearance();
       try{
         const c=JSON.parse(localStorage.getItem('ifx_sqcache_'+currentEmail)||'null');
-        if(c && c.user && Array.isArray(c.members) && c.members.length && Array.isArray(c.squads) && !IMPERSONATE_PARAM){
+        if(c && c.user && Array.isArray(c.members) && c.members.length && Array.isArray(c.squads) && String(c.user.email||'').toLowerCase()===currentEmail && c.squads.every(x=>(x.member_ids||[]).includes(c.user.id)) && !IMPERSONATE_PARAM){
           MEMBERS=c.members; ALL_PEOPLE=c.people||[]; SQUADS=c.squads; ACTIVE_SQUAD=(c.active==null?null:c.active); SQUAD_LEGACY=!!c.legacy; currentUser=c.user; selectedId=c.user.id; window._fastEntered=true; ifxBootHide(); enterApp().catch(e=>console.warn('load',e)); routeAfterLogin(true).catch(e=>console.warn('refresh',e)); return;
         }
       }catch(e){ console.warn('fast path skipped',e); }
@@ -703,13 +703,18 @@ async function loadMembers(){
         if(sm.error) throw sm.error;
         SQUAD_LEGACY=false;
         SQUADS=(sq.data||[]).map(x=>({...x,member_ids:(sm.data||[]).filter(r=>r.squad_id===x.id).map(r=>r.member_id),roles:Object.fromEntries((sm.data||[]).filter(r=>r.squad_id===x.id).map(r=>[r.member_id,r.role]))}));
-        if(ACTIVE_SQUAD==null||!sqById(ACTIVE_SQUAD)) chooseActiveSquad(currentUser&&currentUser.id);
+        // v14.6.1 SECURITY: a delegate's / admin's login can technically read more than the person being shown. Keep ONLY squads this person (primary key = email) is a member of.
+        { const _eff=String(window._effEmail||currentEmail||'').toLowerCase(), _p=ALL_PEOPLE.find(p=>String(p.email||'').toLowerCase()===_eff);
+          SQUADS=_p?SQUADS.filter(x=>x.member_ids.includes(_p.id)):[]; window._effPid=_p?_p.id:null; }
+        if(ACTIVE_SQUAD!=null&&!sqById(ACTIVE_SQUAD)) ACTIVE_SQUAD=null;
+        if(ACTIVE_SQUAD==null) chooseActiveSquad(window._effPid||(currentUser&&currentUser.id));
         applyActiveSquad(); renderSquadBar();
         return;
       }
     }catch(e){ console.warn('loadMembers',e); }
   }
-  // fallback: localStorage
+  // fallback: localStorage — v14.6.1 SECURITY: with a real backend NEVER show a roster left in this browser by someone else
+  if(!isDemoMode&&sb){ MEMBERS=[]; ALL_PEOPLE=[]; SQUADS=[]; ACTIVE_SQUAD=null; return; }
   const saved=localStorage.getItem('sq_members_v2');
   MEMBERS=saved?JSON.parse(saved):[...DEFAULT_MEMBERS.map(m=>({...m}))];
 }
@@ -820,6 +825,7 @@ async function routeAfterLogin(silent){
     const{data:delegateCheck}=await sb.from('app_users').select('email,name').ilike('email',escLike(IMPERSONATE_PARAM)).ilike('delegate_email',escLike(currentEmail)).maybeSingle();
     if(delegateCheck){ routeEmail = IMPERSONATE_PARAM.toLowerCase(); viewingAsDelegate = delegateCheck.name; }
   }
+  window._effEmail=routeEmail; if(routeEmail!==currentEmail){ SQUADS=[]; ACTIVE_SQUAD=null; await loadMembers(); }   // v14.6.1: re-scope the squad list to the person being shown
   const{data,error}=await sb.from('app_users').select('*').ilike('email',escLike(routeEmail)).maybeSingle();
   if(error) throw error;   // v8.3: a failed lookup (network) must not look like "not registered"
   if(!data){
@@ -1681,10 +1687,11 @@ function chooseActiveSquad(memberId){
   if(SQUAD_LEGACY||!SQUADS.length){ ACTIVE_SQUAD=null; return; }
   let pref=null; try{ const v=localStorage.getItem(sqPrefKey()); if(v!=null&&v!=='') pref=Number(v); }catch(e){}
   const p=pref!=null?sqById(pref):null;
-  if(p&&!p.is_archived){ ACTIVE_SQUAD=p.id; return; }
+  if(p&&!p.is_archived&&(!memberId||p.member_ids.includes(memberId))){ ACTIVE_SQUAD=p.id; return; }
   const live=SQUADS.filter(x=>!x.is_archived);
   const mine=memberId?live.find(x=>x.member_ids.includes(memberId)):null;
-  ACTIVE_SQUAD=(mine||live[0]||SQUADS[0]).id;
+  const any=memberId?SQUADS.find(x=>x.member_ids.includes(memberId)):null;
+  ACTIVE_SQUAD=(mine||any)?(mine||any).id:null;   // v14.6.1 SECURITY: never fall back to a squad this person is not in
 }
 function applyActiveSquad(){
   const sq=sqById(ACTIVE_SQUAD);
