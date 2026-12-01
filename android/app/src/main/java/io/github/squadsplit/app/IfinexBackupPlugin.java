@@ -73,7 +73,8 @@ public class IfinexBackupPlugin extends Plugin {
             return;
         }
         ed.putBoolean("enabled", true).putString("client_id", cid).putString("client_secret", sec == null ? "" : sec).putString("token_proxy", hasProxy ? proxy : "").putString("apikey", apikey == null ? "" : apikey).putString("refresh", rt)
-                .putString("email", email == null ? "" : email).putInt("fails", 0).commit();
+                .putString("email", email == null ? "" : email).putInt("fails", 0)
+                .putInt("every_days", Math.max(1, Math.min(31, call.getInt("everyDays", 1)))).commit();
         IfinexAutoBackup.schedule(c);
         call.resolve(statusObject());
     }

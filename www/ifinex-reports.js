@@ -82,16 +82,16 @@
       var setts = S.set.filter(function (x) { return x.month ? inM(x.month) : inR(dateOfS(x)); });
       prevs.forEach(function (b) { if (net[b.from_member] !== undefined) { net[b.from_member] -= b.amount; prevAmt[b.from_member] -= b.amount; } if (net[b.to_member] !== undefined) { net[b.to_member] += b.amount; prevAmt[b.to_member] += b.amount; } });
       exps.forEach(function (e) {
-        var n = (e.split_between || []).length || 1, sh = e.amount / n;
+        var n = (e.split_between || []).length || 1, shOf = function (id) { return W.ifxSqShare ? W.ifxSqShare(e, id) : e.amount / n; };
         if (net[e.paid_by] !== undefined) { net[e.paid_by] += e.amount; paid[e.paid_by] += e.amount; }
-        (e.split_between || []).forEach(function (id) { if (net[id] !== undefined) { net[id] -= sh; share[id] += sh; } });
+        (e.split_between || []).forEach(function (id) { var sh = shOf(id); if (net[id] !== undefined) { net[id] -= sh; share[id] += sh; } });
       });
       setts.forEach(function (x) { if (net[x.from_member] !== undefined) { net[x.from_member] += x.amount; setAmt[x.from_member] += x.amount; } if (net[x.to_member] !== undefined) { net[x.to_member] -= x.amount; setAmt[x.to_member] -= x.amount; } });
       mem.forEach(function (m) { if (!pick(m.id) && anyPick) return; sumRows.push([many ? S.name : null, m.name, paid[m.id], share[m.id], prevAmt[m.id], setAmt[m.id], net[m.id]]); });
       var involves = function (e) { if (!anyPick) return true; return pick(e.paid_by) || (e.split_between || []).some(pick); };
       exps.filter(involves).forEach(function (e) {
         var n = (e.split_between || []).length || 1;
-        expRows.push({ date: e.date || (e.month + '-01'), sq: S.name, what: e.name, cat: e.category || '', by: nameOf[e.paid_by] || e.paid_by, amount: Number(e.amount) || 0, split: (e.split_between || []).map(function (i) { return nameOf[i] || i; }).join(', '), each: (Number(e.amount) || 0) / n, e: e });
+        expRows.push({ date: e.date || (e.month + '-01'), sq: S.name, what: e.name, cat: e.category || '', by: nameOf[e.paid_by] || e.paid_by, amount: Number(e.amount) || 0, split: (e.split_between || []).map(function (i) { return nameOf[i] || i; }).join(', '), each: (Number(e.amount) || 0) / n, e: e, eachOf: function (id) { return W.ifxSqShare ? W.ifxSqShare(e, id) : (Number(e.amount) || 0) / n; } });
         var mo = (e.date || e.month + '-01').slice(0, 7); monthly[mo] = monthly[mo] || {}; if (!anyPick || pick(e.paid_by)) monthly[mo][e.paid_by] = (monthly[mo][e.paid_by] || 0) + e.amount;
       });
       setts.filter(function (x) { return !anyPick || pick(x.from_member) || pick(x.to_member); }).forEach(function (x) { setRows.push([dateOfS(x), S.name, nameOf[x.from_member] || x.from_member, nameOf[x.to_member] || x.to_member, Number(x.amount) || 0]); });
@@ -114,7 +114,7 @@
       if (ctx.group === 'user') {
         var who = ctx.members.filter(function (m) { return !anyPick || pick(m.id); });
         who.forEach(function (m) {
-          var rows = expRows.filter(function (x) { return x.e.paid_by === m.id || (x.e.split_between || []).indexOf(m.id) >= 0; }).map(function (x) { var inSplit = (x.e.split_between || []).indexOf(m.id) >= 0; return [x.date].concat(many ? [x.sq] : [], [x.what, x.cat, x.by, x.amount, inSplit ? x.each : 0, x.e.paid_by === m.id ? 'yes' : '']); });
+          var rows = expRows.filter(function (x) { return x.e.paid_by === m.id || (x.e.split_between || []).indexOf(m.id) >= 0; }).map(function (x) { var inSplit = (x.e.split_between || []).indexOf(m.id) >= 0; return [x.date].concat(many ? [x.sq] : [], [x.what, x.cat, x.by, x.amount, inSplit ? x.eachOf(m.id) : 0, x.e.paid_by === m.id ? 'yes' : '']); });
           var h = ['Date'].concat(many ? ['Squad'] : [], ['What', 'Category', 'Paid by', 'Amount', 'Your share', 'You paid']);
           T.push({ sheet: m.name, title: 'Expenses — ' + m.name, head: h, rows: rows, total: rows.length ? (function () { var t = h.map(function () { return ''; }); t[0] = 'TOTAL'; var ai = h.indexOf('Amount'), si = h.indexOf('Your share'); t[ai] = rows.reduce(function (a, r) { return a + r[ai]; }, 0); t[si] = rows.reduce(function (a, r) { return a + r[si]; }, 0); return t; })() : null, num: [h.indexOf('Amount'), h.indexOf('Your share')] });
         });
@@ -207,7 +207,7 @@
       sets.forEach(function (S) {
         S.exp.forEach(function (e) {
           var d = e.date || (e.month ? e.month + '-01' : ''), sp = e.split_between || [], n = sp.length, amt = Number(e.amount) || 0; if (!d || !n) return;
-          sp.forEach(function (id) { if (id !== e.paid_by) add({ D: pk(id), C: pk(e.paid_by), mod: 'squad', sub: S.name, kind: 'charge', amt: amt / n, d: d, what: (e.name || 'Expense') + ' · ' + money(amt) + ' split ' + n + ' ways' }); });
+          sp.forEach(function (id) { if (id !== e.paid_by) add({ D: pk(id), C: pk(e.paid_by), mod: 'squad', sub: S.name, kind: 'charge', amt: W.ifxSqShare ? W.ifxSqShare(e, id) : amt / n, d: d, what: (e.name || 'Expense') + ' · ' + money(amt) + (e.split_mode === 'weights' ? ' split by days' : ' split ' + n + ' ways') }); });
         });
         S.set.forEach(function (x) { add({ D: pk(x.from_member), C: pk(x.to_member), mod: 'squad', sub: S.name, kind: 'paid', amt: x.amount, d: rowDate(x), what: 'Settlement' }); });
         S.prev.forEach(function (b) { if (b.month) add({ D: pk(b.from_member), C: pk(b.to_member), mod: 'squad', sub: S.name, kind: 'carry', amt: b.amount, d: monthEnd(b.month), what: 'Balance carried forward from ' + monthLabel(b.month) }); });

@@ -10,7 +10,7 @@
 (function (W, D) {
   'use strict';
   var C = W.IFX_CFG || {}, G = C.google || null;
-  var LSK = 'ifx_gd', LAST = 'ifx_gd_last', AUTO = 'ifx_gd_auto', DAYK = 'ifx_gd_day', HASHK = 'ifx_gd_hash';
+  var LSK = 'ifx_gd', LAST = 'ifx_gd_last', AUTO = 'ifx_gd_auto', DAYK = 'ifx_gd_day', HASHK = 'ifx_gd_hash', FREQK = 'ifx_gd_freq';
   var SCOPE = 'openid email https://www.googleapis.com/auth/drive.appdata';
   var OAUTH = 'https://oauth2.googleapis.com', DRIVE = 'https://www.googleapis.com';
   var MAX_KEEP = 10, MAX_UPLOAD = 4.8 * 1048576;
@@ -205,6 +205,9 @@
   // ================= v14.0 · standalone: daily 12:00 AM backup · restore latest · first-run Google sign-in =================
   var fnv = function (t) { var h = 2166136261; for (var i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(16); };
   function dayKey(d) { d = d || new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  var FREQS = [['daily', 'Every night (12:00 AM)', 1], ['every3', 'Every 3 days', 3], ['weekly', 'Every week', 7], ['monthly', 'Every month', 30]];
+  function everyDays() { var f = ls(FREQK) || 'daily'; for (var i = 0; i < FREQS.length; i++) if (FREQS[i][0] === f) return FREQS[i][2]; return 1; }
+  function scheduleDue() { var e = everyDays(); if (e <= 1) return true; var last = +new Date(ls(LAST) || 0); return !last || Date.now() - last >= e * 864e5 - 6 * 36e5; }
   function dataHash(o) { var t = JSON.stringify([o.tables, o.blobs, o.settings]); return fnv(t) + '-' + t.length; }   // the time stamp inside the backup is left out on purpose
   function nat() { try { return (W.Capacitor && W.Capacitor.Plugins && W.Capacitor.Plugins.IfinexBackup) || null; } catch (e) { return null; } }
   var snapHash = '';
@@ -215,9 +218,10 @@
   var syncing = false;
   async function syncNative() {
     var n = nat(); if (!n || C.mode !== 'standalone' || syncing) return; syncing = true;
-    try { var t = tok(); if (t && t.refresh && configured() && ls(AUTO) !== '0') { await n.configure({ enabled: true, clientId: G.clientId, clientSecret: G.clientSecret || '', tokenProxy: G.tokenProxy || '', apikey: C.supabaseKey || '', refreshToken: t.refresh, email: t.email || '' }); await writeSnap(); } else await n.configure({ enabled: false }); } catch (e) { }
+    try { var t = tok(); if (t && t.refresh && configured() && ls(AUTO) !== '0') { await n.configure({ enabled: true, everyDays: everyDays(), clientId: G.clientId, clientSecret: G.clientSecret || '', tokenProxy: G.tokenProxy || '', apikey: C.supabaseKey || '', refreshToken: t.refresh, email: t.email || '' }); await writeSnap(); } else await n.configure({ enabled: false }); } catch (e) { }
     syncing = false;
   }
+  function nextTxt() { if (ls(AUTO) === '0') return 'Automatic backup is OFF — use the button above when you want one.'; var e = everyDays(), last = +new Date(ls(LAST) || 0); if (!last) return 'Next automatic backup: tonight.'; var nx = new Date(Math.max(Date.now(), last + e * 864e5 - 6 * 36e5)); return 'Next automatic backup: about ' + nx.toDateString() + ' (only if something changed).'; }
   async function nativeStatus() { var n = nat(); if (!n) return null; try { return await n.status(); } catch (e) { return null; } }
   /* once per calendar day: on the phone the native job does it at about 12:00 AM; this runs the same thing as a catch-up when the app is opened, and as a timer if the app is open at midnight */
   async function dailyRun() {
@@ -229,7 +233,7 @@
         if (st && st.lastDay === today) return;
         if (n.runNow) await n.runNow(); return;
       }
-      if (ls(DAYK) === today) return;
+      if (ls(DAYK) === today || !scheduleDue()) return;
       var c = await L.counts(), cnt = Object.keys(c).reduce(function (t, k) { return t + (c[k] || 0); }, 0); if (cnt < 3) { ls(DAYK, today); return; }
       var p = provider(), o = await p.make(); if (dataHash(o) === ls(HASHK)) { ls(DAYK, today); return; }
       await upload(fname(p), JSON.stringify(o)); ls(LAST, new Date().toISOString()); ls(DAYK, today); ls(HASHK, dataHash(o)); prune('iFiNeX-' + p.key + '-');
@@ -501,7 +505,13 @@
     if (p.canRestore) box.appendChild(btn('⬇ Restore from Google Drive…', false, function () { restoreScreen(p); }));
     else box.appendChild(btn('📄 See my Drive backups', false, function () { restoreScreen(p); }));
     var auto = el('label', 'display:flex;gap:8px;align-items:center;font-size:.8rem;margin:12px 2px 0;'), cb = el('input'); cb.type = 'checkbox'; cb.checked = ls(AUTO) !== '0';
-    cb.addEventListener('change', function () { ls(AUTO, cb.checked ? '1' : '0'); syncNative(); }); auto.appendChild(cb); auto.appendChild(el('span', '', stand ? 'Back up automatically every night at 12:00 AM' : 'Back up automatically about once a week when the app opens')); box.appendChild(auto);
+    cb.addEventListener('change', function () { ls(AUTO, cb.checked ? '1' : '0'); syncNative(); }); auto.appendChild(cb); auto.appendChild(el('span', '', stand ? 'Back up automatically to Google Drive (optional)' : 'Back up automatically about once a week when the app opens')); box.appendChild(auto);
+    if (stand) {
+      var fq = sel(FREQS.map(function (f) { return [f[0], f[1]]; }), ls(FREQK) || 'daily'); fq.style.cssText = 'width:100%;margin:6px 0 0;padding:10px;border-radius:10px;background:var(--card2,rgba(255,255,255,.06));color:inherit;border:1px solid var(--border,rgba(255,255,255,.15));';
+      fq.addEventListener('change', function () { ls(FREQK, fq.value); syncNative(); nt.textContent = nextTxt(); }); box.appendChild(fq);
+      var nt = line(box, nextTxt(), 'font-size:.74rem;color:var(--muted,#9aa3c7)');
+      cb.addEventListener('change', function () { fq.disabled = !cb.checked; nt.textContent = nextTxt(); }); fq.disabled = !cb.checked;
+    }
     box.appendChild(btn('Disconnect Google', false, async function () { if (!confirm('Disconnect Google?\n\nYour existing backups stay in Drive; this app just stops using the account.')) return; await disconnect(); open(); }, true));
     box.appendChild(btn('Close', false, close));
   }

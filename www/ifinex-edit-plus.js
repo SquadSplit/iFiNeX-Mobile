@@ -98,8 +98,9 @@
     var sameId = function (a, b) { return String(a.id) === String(b); };
 
     W.editSqExpense = async function (id) {
-      if (!currentUser || !currentUser.isAdmin) return alert('⛔ Admin only!');
       var e = expenses.find(function (x) { return sameId(x, id); }); if (!e) return;
+      if (!W.sqCanEdit || !W.sqCanEdit(e)) return alert('⛔ Only the squad owner or the person who added this entry can edit it.');
+      if (W.sqIsClosed && W.sqIsClosed(e.month)) return alert('🔒 This month is closed.');
       var v = await ifxAsk('✏️ Edit expense', [
         { k: 'name', label: 'Name', val: e.name, req: true },
         { k: 'amount', label: 'Amount (AED)', type: 'number', val: e.amount, req: true, min: 0.01 },
@@ -109,13 +110,13 @@
         { k: 'split', label: 'Split between', type: 'checks', options: mem(), val: e.split_between }
       ], { validate: function (v) { return !(parseFloat(v.amount) > 0) ? 'Amount must be above 0' : null; } });
       if (!v) return;
-      var upd = { name: v.name.trim(), amount: parseFloat(v.amount), date: v.date, month: v.date.slice(0, 7), category: v.category, paid_by: v.paid_by, split_between: v.split };
-      if (!isDemoMode && sb) { var r = await sb.from('expenses').update(upd).eq('id', e.id); if (r.error) return alert('Error: ' + r.error.message); }
+      var upd = Object.assign({ name: v.name.trim(), amount: parseFloat(v.amount), date: v.date, month: v.date.slice(0, 7), category: v.category, paid_by: v.paid_by, split_between: v.split }, W.sqKeepSplit ? W.sqKeepSplit(e, v.split) : {});
+      if (!isDemoMode && sb) { var r = await sb.from('expenses').update(upd).eq('id', e.id).select('id'); if (r.error) return alert(W.sqErrMsg ? W.sqErrMsg(r.error) : 'Error: ' + r.error.message); if (!r.data || !r.data.length) return alert('⛔ Not allowed.'); }
       Object.assign(e, upd); showToast('✅ Expense updated'); refresh();
     };
     W.editSqSettlement = async function (id) {
-      if (!currentUser || !currentUser.isAdmin) return alert('⛔ Admin only!');
       var s = settlements.find(function (x) { return sameId(x, id); }); if (!s) return;
+      if (!W.sqCanEdit || !W.sqCanEdit(s)) return alert('⛔ Only the squad owner or the person who recorded it can edit this.');
       var v = await ifxAsk('✏️ Edit settlement', [
         { k: 'from', label: 'Paid by', type: 'select', options: mem(), val: s.from_member },
         { k: 'to', label: 'Paid to', type: 'select', options: mem(), val: s.to_member },

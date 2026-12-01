@@ -36,7 +36,7 @@
   function dateTxt(iso) { if (!iso) return 'never'; var d = new Date(iso); return isNaN(d) ? 'never' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
   async function paint() {
     var c = await L.counts(), n = function (k) { return c[k] || 0; };
-    var big = [['Bills', n('bill_expenses')], ['Squad expenses', n('expenses')], ['Trackers', n('et_trackers')], ['Entries', n('et_entries') + n('bill_payee_entries')], ['Cards', n('bill_cards')], ['Plans', n('bill_plans')], ['Budget lines', n('bp_items') + n('bp_income') + n('bp_goals')], ['People', n('bill_payees') + Math.max(0, n('members_config') - 0)], ['Settlements', n('settlements') + n('bill_settlements')]];
+    var big = [['Bills', n('bill_expenses')], ['Squad expenses', n('expenses')], ['Trackers', n('et_trackers')], ['Entries', n('et_entries') + n('bill_payee_entries')], ['Cards', n('bill_cards')], ['Plans', n('bill_plans')], ['Budget lines', n('bp_items') + n('bp_income') + n('bp_goals')], ['People', n('bill_payees') + Math.max(0, n('members_config') - 0)], ['Settlements', n('settlements') + n('bill_settlements')], ['Squads', n('squads')], ['Squad bills', n('squad_bills')], ['Months closed', n('squad_months')]];
     D.getElementById('ifx-bk-box').innerHTML =
       '<button class="x" onclick="ifxBackup.close()" aria-label="Close">✕</button><h3>💾 Backup &amp; Restore</h3>' +
       '<div class="sub">Your data lives <b>only on this phone</b>. Make a backup file now and then, and keep it somewhere safe (Google Drive, email to yourself, a computer). If you lose or reset the phone, restoring that file brings everything back.</div>' +

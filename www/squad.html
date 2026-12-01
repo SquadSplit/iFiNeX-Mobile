@@ -26,6 +26,7 @@
 <script defer src="vendor/xlsx.full.min.js"></script>
 <script defer src="ifinex-theme.js"></script>
 <script defer src="ifinex-tools.js"></script>
+<script defer src="ifinex-squad.js"></script>
 <script defer src="ifinex-reports.js"></script>
 <script defer src="ifinex-edit-plus.js"></script>
 <script defer src="ifinex-standalone.js"></script>
@@ -382,7 +383,8 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
     <div class="drawer-sec">Modules</div>
     <a class="drawer-item" href="bill-tracker.html">🧭 iFiNeX Hub</a>
     <button class="drawer-item" onclick="closeDrawer()">💸 Squad Split</button>
-    <button class="drawer-item" id="drawer-squads" style="display:none;" onclick="closeDrawer();openSqSheet()">🏘️ Switch squad</button>
+    <button class="drawer-item" id="drawer-squads" style="display:none;" onclick="closeDrawer();openSqSheet()">🏘️ Switch / create squad</button>
+    <button class="drawer-item" onclick="closeDrawer();ifxXfer.open('sq_expenses')">⇅ Excel import / export</button>
     <a class="drawer-item" href="bill-tracker.html">🧾 Bill Tracker</a>
     <a class="drawer-item" href="bill-tracker.html#et">🧮 Expense Tracker</a>
     <div class="drawer-sec">Settings</div>
@@ -404,6 +406,7 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
       <span id="month-label"></span>
       <button class="month-nav" onclick="changeMonth(1)">›</button>
     </div>
+    <div id="home-total"></div>
     <div id="expense-list"></div>
   </div>
 
@@ -419,9 +422,20 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
         <div class="fg"><label>👤 Paid By</label><select id="inp-paidby"></select></div>
         <div class="fg"><label>📅 Date</label><input type="date" id="inp-date" /></div>
       </div>
-      <div class="fg"><label>👥 Split Between</label><div class="checkbox-group" id="split-group"></div></div>
+      <div class="fg"><label>👥 Who is included <span style="font-weight:400;color:var(--muted)">(tap to include / leave out)</span></label>
+        <div style="display:flex;gap:6px;margin-bottom:6px"><button type="button" class="sqb-mini" onclick="splitAll(true)">✅ All</button><button type="button" class="sqb-mini" onclick="splitAll(false)">⬜ None</button><button type="button" class="sqb-mini" onclick="splitLast()">↩ Same as last entry</button></div>
+        <div class="checkbox-group" id="split-group"></div></div>
+      <div class="fg"><label>⚖️ How to split</label>
+        <select id="inp-mode" onchange="renderWeights()"><option value="equal">Equal — same share for everyone ticked</option><option value="weights">By days present / weights (e.g. cook salary)</option></select>
+        <div id="weights-box" style="display:none"></div></div>
+      <div class="fg"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="inp-fixed" style="width:auto"> 📌 Repeats every month (cook salary, gas…)</label></div>
+      <div class="fg"><label>🗒️ Note <span style="font-weight:400;color:var(--muted)">(optional)</span></label><input type="text" id="inp-note" maxlength="120" placeholder="e.g. Lulu hypermarket" /></div>
       <div class="fg"><label>📁 Category</label>
         <select id="inp-category">
+          <option value="groceries">🧺 Groceries</option><option value="vegetables">🥬 Vegetables</option>
+          <option value="masala">🌶️ Masala / spices</option><option value="meat">🍗 Meat &amp; fish</option>
+          <option value="milk">🥛 Milk &amp; dairy</option><option value="cook">👨‍🍳 Cook / maid salary</option>
+          <option value="gas">🔥 Gas</option><option value="cleaning">🧹 Cleaning</option>
           <option value="food">🍔 Food</option><option value="fuel">⛽ Fuel</option>
           <option value="workshop">🔧 Workshop</option><option value="market">🛒 Market</option>
           <option value="drinks">🧃 Drinks</option><option value="maintenance">🔩 Maintenance</option>
@@ -489,12 +503,18 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
     </div>
   </div>
 
+  <!-- BILL (v14.6) -->
+  <div id="page-bill" class="page">
+    <div class="section-title">🧾 Bill &amp; breakdown</div>
+    <div id="bill-body"></div>
+  </div>
+
   <div class="bottom-nav">
     <button class="nav-btn active" onclick="showPage('home',this)"><span class="ni">🏠</span>Home</button>
     <button class="nav-btn" onclick="showPage('add',this)"><span class="ni">➕</span>Add</button>
     <button class="nav-btn" onclick="showPage('balances',this)"><span class="ni">⚖️</span>Balances</button>
     <button class="nav-btn" onclick="showPage('settle',this)"><span class="ni">✅</span>Settle</button>
-    <button class="nav-btn" onclick="ifxXfer.open('sq_expenses')"><span class="ni">⇅</span>Excel</button>
+    <button class="nav-btn" onclick="showPage('bill',this);sqBill.render()"><span class="ni">🧾</span>Bill</button>
   </div>
 </div>
 
@@ -568,7 +588,7 @@ const DEFAULT_MEMBERS = [
   {id:'niyaz',   name:'Niyaz',     email:'',emoji:'🌿',color:'#6bcb77',isAdmin:false},
 ];
 
-const CAT_ICONS={food:'🍔',fuel:'⛽',workshop:'🔧',market:'🛒',drinks:'🧃',maintenance:'🔩',other:'📦'};
+const CAT_ICONS={food:'🍔',groceries:'🧺',vegetables:'🥬',masala:'🌶️',meat:'🍗',milk:'🥛',cook:'👨‍🍳',gas:'🔥',cleaning:'🧹',fuel:'⛽',workshop:'🔧',market:'🛒',drinks:'🧃',maintenance:'🔩',other:'📦'};
 const EMOJIS=['👑','🔥','💫','⚡','🌿','😎','🦁','🐯','🦊','🐺','🎯','🚀','💎','🏆','🎸','🌙','⭐','🎪','🏄','🎭'];
 const COLORS=['#4d96ff','#ff6b6b','#ff92d0','#ffd93d','#6bcb77','#b06aff','#ff922b','#4dd0e1','#ff6eb4','#a8ff78'];
 
@@ -601,6 +621,7 @@ let ACTIVE_SQUAD=null;     // v9.3: id of the open squad (null = database not up
 let SQUAD_LEGACY=false;    // v9.3: true when the squads table does not exist yet (old database)
 let SQ_SHOW_ARCHIVED=false;
 let expenses=[],prevBals=[],settlements=[];
+let SQ_MONTHS=[],SQ_BILLS=[],SQ_LAST_SPLIT=null;   // v14.6: closed months + saved bills of the open squad
 // If a delegate arrives here via a link from Bill Tracker while managing
 // someone else's account, that page passes ?as=<their email> so this page
 // can show THAT member's Squad Split view instead of the delegate's own
@@ -668,7 +689,7 @@ async function loadMembers(){
     try{
       const pe=await sb.from('members_config').select('*').order('sort_order');
       if(pe.error) throw pe.error;
-      if(pe.data&&pe.data.length>0){
+      if(pe.data){   // v14.6: an empty list is normal for a new user (nobody is visible until you are in a squad together)
         ALL_PEOPLE=pe.data.map(r=>({...r,isAdmin:r.is_admin}));
         // v9.3: which squads exist and who is in them. If the squads table is missing the database is not upgraded yet -> behave exactly like before.
         const sq=await sb.from('squads').select('*').order('sort_order');
@@ -678,10 +699,10 @@ async function loadMembers(){
           }
           throw sq.error;
         }
-        const sm=await sb.from('squad_members').select('squad_id,member_id,sort_order').order('sort_order');
+        const sm=await sb.from('squad_members').select('squad_id,member_id,sort_order,role').order('sort_order');
         if(sm.error) throw sm.error;
         SQUAD_LEGACY=false;
-        SQUADS=(sq.data||[]).map(x=>({...x,member_ids:(sm.data||[]).filter(r=>r.squad_id===x.id).map(r=>r.member_id)}));
+        SQUADS=(sq.data||[]).map(x=>({...x,member_ids:(sm.data||[]).filter(r=>r.squad_id===x.id).map(r=>r.member_id),roles:Object.fromEntries((sm.data||[]).filter(r=>r.squad_id===x.id).map(r=>[r.member_id,r.role]))}));
         if(ACTIVE_SQUAD==null||!sqById(ACTIVE_SQUAD)) chooseActiveSquad(currentUser&&currentUser.id);
         applyActiveSquad(); renderSquadBar();
         return;
@@ -816,18 +837,16 @@ async function routeAfterLogin(silent){
     if(!silent)showStep(3);
     return;
   }
-  if(data.group_type==='general'){
-    // Personal-only account — Squad Split has nothing to show them.
-    sessionStorage.setItem('bt_email',currentEmail.toLowerCase());
-    window.location.href='bill-tracker.html';
-    return;
+  // v14.6: Squad Split is open to EVERY registered user (no more squad_split account type). A person row is created for you on first use.
+  let m=poolPeople().find(x=>(x.email||'').toLowerCase()===routeEmail.toLowerCase());
+  if(!m&&!SQUAD_LEGACY){
+    const r=await sb.rpc('sq_ensure_person',{p_email:routeEmail});
+    if(!r.error){ await loadMembers(); m=poolPeople().find(x=>(x.email||'').toLowerCase()===routeEmail.toLowerCase()); }
+    else console.warn('sq_ensure_person',r.error);
   }
-  // squad_split — find their matching squad roster entry by email.
-  const m=poolPeople().find(x=>(x.email||'').toLowerCase()===routeEmail.toLowerCase());
   if(!m){
-    // v8.6: never fail silently (the old silent=true path just showed the login picker and looked like "Squad Split does not open")
     ifxBootHide(); showStep(3);
-    showErr('err3','⚠️ Marked as a squad member but not yet on the squad roster — ask your admin to add you in Members, or use the My Tracker link for your personal tracker.');
+    showErr('err3','⚠️ Could not open Squad Split for this account — reload and try again, or ask the iFiNeX admin to check your registration.');
     return;
   }
   selectedId=m.id;
@@ -881,11 +900,10 @@ async function enterApp(){
   document.getElementById('screen-app').classList.add('active');
   document.getElementById('hdr-name').textContent=currentUser.name;
   document.getElementById('hdr-av').textContent=currentUser.emoji;
-  document.getElementById('header-sub').textContent=currentUser._delegatedLabel ? `Viewing as ${currentUser._delegatedLabel} (delegated)` : (currentUser.isAdmin?'👑 Admin Access':'👤 Member');
-  if(currentUser.isAdmin){
-    document.getElementById('btn-admin-panel').style.display='block';
-    document.getElementById('admin-prev-section').style.display='block';
-  }
+  sqComputeOwner();
+  document.getElementById('header-sub').textContent=currentUser._delegatedLabel ? `Viewing as ${currentUser._delegatedLabel} (delegated)` : (currentUser.isAdmin?'👑 Squad owner':'👤 Member');
+  document.getElementById('btn-admin-panel').style.display=(!SQUAD_LEGACY&&!isDemoMode&&sb)||currentUser.isAdmin?'block':'none';   // v14.6: everybody can create a squad
+  document.getElementById('admin-prev-section').style.display=currentUser.isAdmin?'block':'none';
   // Load all data from Supabase
   await loadAllData();
   updateMonthLabels();
@@ -909,6 +927,13 @@ async function loadAllData(){
     expenses=e.data||[];
     prevBals=p.data||[];
     settlements=s.data||[];
+    SQ_MONTHS=[];SQ_BILLS=[];
+    if(!SQUAD_LEGACY&&ACTIVE_SQUAD!=null){
+      try{
+        const[mo,bl]=await Promise.all([sb.from('squad_months').select('*').eq('squad_id',ACTIVE_SQUAD),sb.from('squad_bills').select('*').eq('squad_id',ACTIVE_SQUAD).order('created_at',{ascending:false})]);
+        SQ_MONTHS=mo.data||[];SQ_BILLS=bl.data||[];
+      }catch(x){console.warn('months/bills',x);}
+    }
   } else {
     // Demo data
     expenses=[
@@ -950,6 +975,7 @@ function refresh(){
   renderSettlements();
   renderPrevBals();
   populatePrevBalDropdowns();
+  try{ if(window.sqBill&&document.getElementById('page-bill').classList.contains('active')) sqBill.render(); }catch(e){}
 }
 
 // ── MONTH ────────────────────────────────────
@@ -974,11 +1000,15 @@ function getPrevMonth(){
 
 // ── SQUAD ─────────────────────────────────────
 function renderSquad(){
+  if(!MEMBERS.length&&!SQUAD_LEGACY&&!isDemoMode&&sb){
+    document.getElementById('squad-grid').innerHTML=`<div class="card" style="grid-column:1/-1;text-align:center"><div style="font-size:2rem">🏘️</div><div style="font-weight:800;margin:6px 0">You are not in a squad yet</div><div style="font-size:.78rem;color:var(--muted);margin-bottom:10px">A squad is private to its people. Create one (a room mess, a trip, a flat…) and add the people — or ask a friend to add you to theirs.</div><button class="btn-add" onclick="openAdmin(true);editSquad(null)">➕ Create my first squad</button></div>`;
+    return;
+  }
   document.getElementById('squad-grid').innerHTML=MEMBERS.map(m=>`
     <div class="member-card" onclick="showPersonDetail('${esc(jsq(m.id))}')">
       <div class="av" style="background:${esc(m.color)}20;border:2px solid ${esc(m.color)}50">${esc(m.emoji)}</div>
       <div class="mname">${esc(m.name)}</div>
-      ${m.isAdmin?'<span class="admin-badge">👑 Admin</span>':''}
+      ${(sqById(ACTIVE_SQUAD)?.roles||{})[m.id]==='owner'||(isDemoMode&&m.isAdmin)?'<span class="admin-badge">👑 Owner</span>':''}
       <div class="memail">${esc(m.email)||'—'}</div>
       <div style="margin-top:6px;font-size:.7rem;color:var(--accent4)">Tap for details →</div>
     </div>`).join('');
@@ -1019,7 +1049,7 @@ function showPersonDetail(memberId){
     const pm=getPrevMonthOf(month);
     const monthPrevs=prevBals.filter(b=>b.month===pm);
     const paid=monthExps.filter(e=>e.paid_by===memberId).reduce((s,e)=>s+e.amount,0);
-    const share=monthExps.reduce((s,e)=>e.split_between.includes(memberId)?s+e.amount/e.split_between.length:s,0);
+    const share=monthExps.reduce((s,e)=>s+ifxSqShare(e,memberId),0);
     const prevOwed=monthPrevs.reduce((s,b)=>b.from_member===memberId?s-b.amount:b.to_member===memberId?s+b.amount:s,0);
     const monthSettled=settlements.filter(s=>s.month===month&&(s.from_member===memberId||s.to_member===memberId))
       .reduce((s,t)=>t.from_member===memberId?s+t.amount:s-t.amount,0);
@@ -1044,7 +1074,7 @@ function showPersonDetail(memberId){
     // Expense list for this month
     const myExps=monthExps.filter(e=>e.split_between.includes(memberId)||e.paid_by===memberId);
     myExps.slice(0,5).forEach(e=>{
-      const myShare=e.split_between.includes(memberId)?e.amount/e.split_between.length:0;
+      const myShare=ifxSqShare(e,memberId);
       const iPaid=e.paid_by===memberId;
       html+=`<div style="font-size:.68rem;display:flex;justify-content:space-between;padding:2px 0;color:var(--muted)">
         <span>${esc(CAT_ICONS[e.category])||'📦'} ${esc(e.name)}</span>
@@ -1063,7 +1093,7 @@ function calcTotalNetForMember(memberId){
   let total=0;
   expenses.forEach(e=>{
     if(e.paid_by===memberId)total+=e.amount;
-    if(e.split_between.includes(memberId))total-=e.amount/e.split_between.length;
+    total-=ifxSqShare(e,memberId);
   });
   prevBals.forEach(b=>{
     if(b.from_member===memberId)total-=b.amount;
@@ -1087,7 +1117,22 @@ function initAddForm(){
   document.getElementById('inp-paidby').innerHTML=MEMBERS.map(m=>`<option value="${esc(m.id)}">${esc(m.emoji)} ${esc(m.name)}</option>`).join('');
   if(MEMBERS.some(m=>m.id===currentUser.id)) document.getElementById('inp-paidby').value=currentUser.id;
   document.getElementById('split-group').innerHTML=MEMBERS.map(m=>`
-    <div class="cb-item on" data-id="${esc(m.id)}" onclick="this.classList.toggle('on')">${esc(m.emoji)} ${esc(m.name)}</div>`).join('');
+    <div class="cb-item on" data-id="${esc(m.id)}" onclick="this.classList.toggle('on');renderWeights()">${esc(m.emoji)} ${esc(m.name)}</div>`).join('');
+}
+
+function splitAll(on){ document.querySelectorAll('#split-group .cb-item').forEach(e=>e.classList.toggle('on',!!on)); renderWeights(); }
+function splitLast(){
+  if(!SQ_LAST_SPLIT){showToast('No earlier entry yet');return;}
+  document.querySelectorAll('#split-group .cb-item').forEach(e=>e.classList.toggle('on',SQ_LAST_SPLIT.includes(e.dataset.id))); renderWeights();
+}
+function renderWeights(){
+  const box=document.getElementById('weights-box'),mode=document.getElementById('inp-mode'); if(!box||!mode) return;
+  if(mode.value!=='weights'){box.style.display='none';box.innerHTML='';return;}
+  const on=[...document.querySelectorAll('#split-group .cb-item.on')].map(e=>e.dataset.id);
+  const keep={}; box.querySelectorAll('input[data-w]').forEach(i=>keep[i.dataset.w]=i.value);
+  box.style.display='block';
+  box.innerHTML='<div class="sqb-note">Enter each person\'s <b>days present</b> (or any weight). The amount is shared in that proportion — 20 days vs 10 days = 2 : 1.</div>'+
+    on.map(id=>{const m=MEMBERS.find(x=>x.id===id);return `<div style="display:flex;align-items:center;gap:8px;margin:4px 0"><span style="flex:1">${esc(m?.emoji)} ${esc(m?.name)}</span><input type="number" min="0.01" step="any" data-w="${esc(id)}" value="${esc(keep[id]||'1')}" style="width:90px"></div>`;}).join('');
 }
 
 async function addExpense(){
@@ -1097,18 +1142,29 @@ async function addExpense(){
   const date=document.getElementById('inp-date').value;
   const category=document.getElementById('inp-category').value;
   const split_between=[...document.querySelectorAll('#split-group .cb-item.on')].map(e=>e.dataset.id);
-  if(!name||!amount||!paid_by||!date||!split_between.length){alert('⚠️ Fill all fields!');return;}
+  if(!name||!amount||!paid_by||!date||!split_between.length){alert('⚠️ Fill all fields — and tick at least one person in the split.');return;}
   const month=date.slice(0,7);
-  const exp={name,amount,paid_by,split_between,date,category,month};
+  if(sqIsClosed(month)){alert('🔒 '+month+' is closed. Ask the squad owner to reopen it.');return;}
+  const mode=document.getElementById('inp-mode').value;
+  const exp={name,amount,paid_by,split_between,date,category,month,is_fixed:!!document.getElementById('inp-fixed').checked,note:(document.getElementById('inp-note').value||'').trim()||null,split_mode:'equal',split_weights:null};
+  if(mode==='weights'){
+    const w={}; let bad=false;
+    document.querySelectorAll('#weights-box input[data-w]').forEach(i=>{const v=parseFloat(i.value); if(!(v>0)) bad=true; w[i.dataset.w]=v;});
+    if(bad||split_between.some(id=>!(w[id]>0))){alert('⚠️ Every ticked person needs days / weight above 0. Untick people who were absent.');return;}
+    exp.split_mode='weights'; exp.split_weights=w;
+  }
   // v9.8 SPEED: shown at once, saved in the background (undone with a message if the database refuses)
-  const tmp=Object.assign({id:'tmp'+Date.now()},exp); expenses.push(tmp);
+  const tmp=Object.assign({id:'tmp'+Date.now(),created_by:currentEmail},exp); expenses.push(tmp);
+  SQ_LAST_SPLIT=split_between.slice();
+  const keepName=name,keepAmt=amount;
   document.getElementById('inp-name').value='';
   document.getElementById('inp-amount').value='';
+  document.getElementById('inp-note').value='';
   showToast('✅ Expense added!');
   refresh();showPage('home',document.querySelector('.nav-btn'));
   if(!isDemoMode&&sb){
     const{data,error}=await sb.from('expenses').insert([sqScope(exp)]).select();
-    if(error||!data||!data[0]){expenses=expenses.filter(x=>x!==tmp);document.getElementById('inp-name').value=name;document.getElementById('inp-amount').value=amount;refresh();alert('Not saved: '+((error&&error.message)||'try again'));return;}
+    if(error||!data||!data[0]){expenses=expenses.filter(x=>x!==tmp);document.getElementById('inp-name').value=keepName;document.getElementById('inp-amount').value=keepAmt;refresh();alert(error?sqErrMsg(error):'Not saved: try again');return;}
     Object.assign(tmp,data[0]);
   }
 }
@@ -1117,6 +1173,8 @@ async function addExpense(){
 function renderExpenses(){
   const el=document.getElementById('expense-list');
   const list=expenses.filter(e=>e.month===viewMonth);
+  const ht=document.getElementById('home-total');
+  if(ht){ const tot=list.reduce((s,e)=>s+Number(e.amount||0),0); ht.innerHTML=list.length?`<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div style="font-size:.7rem;color:var(--muted)">Total spend · ${esc(list.length)} entries${sqIsClosed(viewMonth)?' · 🔒 closed':''}</div><div style="font-size:1.3rem;font-weight:900"><span class="dhs"><svg viewBox="0 0 100 120" xmlns="http://www.w3.org/2000/svg"><path d="M5,5 L5,115 L45,115 C80,115 100,90 100,60 C100,30 80,5 45,5 Z M20,20 L43,20 C68,20 82,35 82,60 C82,85 68,100 43,100 L20,100 Z"/><rect x="0" y="42" width="72" height="10" rx="2"/><rect x="0" y="62" width="72" height="10" rx="2"/></svg></span>${esc(tot.toFixed(2))}</div></div><button class="btn-add" style="width:auto;padding:10px 14px;margin:0" onclick="sqBill.setKind('month');sqBill.openBreakdown('spend')">🔍 Breakdown</button></div>`:''; }
   if(!list.length){el.innerHTML=`<div class="empty"><div class="ei">🗒️</div><p>No expenses this month.<br>Tap ➕ to add!</p></div>`;return;}
   const byDate={};
   list.forEach(e=>{(byDate[e.date]=byDate[e.date]||[]).push(e);});
@@ -1135,28 +1193,31 @@ function expCard(e){
   const payer=MEMBERS.find(m=>m.id===e.paid_by);
   const snames=e.split_between.map(id=>MEMBERS.find(m=>m.id===id)?.name).filter(Boolean);
   const share=(e.amount/e.split_between.length).toFixed(0);
-  const canEdit=currentUser?.isAdmin;
+  const canEdit=sqCanEdit(e)&&!sqIsClosed(e.month);
+  const byW=e.split_mode==='weights';
   return`<div class="exp-item-card" data-ifx-k="x${esc(e.id)}" data-ifx-amt="${esc(e.amount)}" data-ifx-label="${esc(e.name)}" data-ifx-date="${esc(e.date)}">
     <div style="font-size:1.5rem;margin-right:10px">${esc(CAT_ICONS[e.category])||'📦'}</div>
     <div style="flex:1">
       <div class="exp-name">${esc(e.name)}</div>
-      <div class="exp-meta">Paid by ${esc(payer?.emoji)} ${esc(payer?.name)} • ÷${esc(e.split_between.length)}</div>
+      <div class="exp-meta">Paid by ${esc(payer?.emoji)} ${esc(payer?.name)} • ${byW?'by days/weights':'÷'+esc(e.split_between.length)}${e.is_fixed?' • 📌':''}</div>
       <div class="exp-meta" style="color:var(--accent4)">${esc(snames.slice(0,3).join(', '))}${snames.length>3?` +${snames.length-3}`:''}</div>
     </div>
     <div>
       <div class="exp-amt"><span class="dhs"><svg viewBox="0 0 100 120" xmlns="http://www.w3.org/2000/svg"><path d="M5,5 L5,115 L45,115 C80,115 100,90 100,60 C100,30 80,5 45,5 Z M20,20 L43,20 C68,20 82,35 82,60 C82,85 68,100 43,100 L20,100 Z"/><rect x="0" y="42" width="72" height="10" rx="2"/><rect x="0" y="62" width="72" height="10" rx="2"/></svg></span>${esc(e.amount)}</div>
-      <div class="exp-share"><span class="dhs"><svg viewBox="0 0 100 120" xmlns="http://www.w3.org/2000/svg"><path d="M5,5 L5,115 L45,115 C80,115 100,90 100,60 C100,30 80,5 45,5 Z M20,20 L43,20 C68,20 82,35 82,60 C82,85 68,100 43,100 L20,100 Z"/><rect x="0" y="42" width="72" height="10" rx="2"/><rect x="0" y="62" width="72" height="10" rx="2"/></svg></span>${esc(share)}/head</div>
+      <div class="exp-share">${byW?'weighted':'<span class="dhs"><svg viewBox="0 0 100 120" xmlns="http://www.w3.org/2000/svg"><path d="M5,5 L5,115 L45,115 C80,115 100,90 100,60 C100,30 80,5 45,5 Z M20,20 L43,20 C68,20 82,35 82,60 C82,85 68,100 43,100 L20,100 Z"/><rect x="0" y="42" width="72" height="10" rx="2"/><rect x="0" y="62" width="72" height="10" rx="2"/></svg></span>'+esc(share)+'/head'}</div>
       ${canEdit?`<button class="btn-del" onclick="delExp('${esc(jsq(e.id))}')">🗑️</button>`:''}
     </div>
   </div>`;
 }
 
 async function delExp(id){
-  if(!currentUser?.isAdmin){alert('⛔ Admin only!');return;}
+  const ex=expenses.find(e=>String(e.id)===String(id));
+  if(!sqCanEdit(ex)){alert('⛔ Only the squad owner or the person who added this entry can delete it.');return;}
   if(!confirm('Delete this expense?'))return;
   if(!isDemoMode&&sb){
-    const{error}=await sb.from('expenses').delete().eq('id',id);
-    if(error){alert('Error: '+error.message);return;}
+    const{data,error}=await sb.from('expenses').delete().eq('id',id).select('id');
+    if(error){alert(sqErrMsg(error));return;}
+    if(!data||!data.length){alert('⛔ Not allowed — or already deleted. Reload and try again.');return;}
   }
   expenses=expenses.filter(e=>String(e.id)!==String(id));
   refresh();
@@ -1167,9 +1228,8 @@ function calcNet(exps,prevs,setts){
   const net={};MEMBERS.forEach(m=>net[m.id]=0);
   prevs.forEach(b=>{if(net[b.from_member]!==undefined)net[b.from_member]-=b.amount;if(net[b.to_member]!==undefined)net[b.to_member]+=b.amount;});
   exps.forEach(e=>{
-    const sh=e.amount/e.split_between.length;
     if(net[e.paid_by]!==undefined)net[e.paid_by]+=e.amount;
-    e.split_between.forEach(id=>{if(net[id]!==undefined)net[id]-=sh;});
+    e.split_between.forEach(id=>{if(net[id]!==undefined)net[id]-=ifxSqShare(e,id);});
   });
   // Apply settlements — from_member PAID, so their debt reduces (net goes up), to_member received, net goes down
   (setts||[]).forEach(s=>{
@@ -1205,7 +1265,7 @@ function renderBalances(){
     <thead><tr><th>Member</th><th>Paid</th><th>Share</th><th>Prev</th><th>Settled</th><th>NET</th></tr></thead>
     <tbody>${MEMBERS.map(m=>{
       const paid=exps.filter(e=>e.paid_by===m.id).reduce((s,e)=>s+e.amount,0);
-      const share=exps.reduce((s,e)=>e.split_between.includes(m.id)?s+e.amount/e.split_between.length:s,0);
+      const share=exps.reduce((s,e)=>s+ifxSqShare(e,m.id),0);
       const prev=prevs.reduce((s,b)=>b.from_member===m.id?s-b.amount:b.to_member===m.id?s+b.amount:s,0);
       const settled=setts.reduce((s,t)=>t.from_member===m.id?s+t.amount:t.to_member===m.id?s-t.amount:s,0);
       const n=net[m.id];
@@ -1262,7 +1322,7 @@ function renderSettlements(){
       <div class="b-sub">${esc(new Date(s.created_at||Date.now()).toLocaleDateString())}</div></div></div>
       <div>
         <div class="b-amt pos"><span class="dhs"><svg viewBox="0 0 100 120" xmlns="http://www.w3.org/2000/svg"><path d="M5,5 L5,115 L45,115 C80,115 100,90 100,60 C100,30 80,5 45,5 Z M20,20 L43,20 C68,20 82,35 82,60 C82,85 68,100 43,100 L20,100 Z"/><rect x="0" y="42" width="72" height="10" rx="2"/><rect x="0" y="62" width="72" height="10" rx="2"/></svg></span>${esc(s.amount)}</div>
-        ${currentUser?.isAdmin?`<button class="btn-del" onclick="delSettlement('${esc(jsq(s.id))}')">🗑️</button>`:''}
+        ${sqCanEdit(s)&&!sqIsClosed(s.month)?`<button class="btn-del" onclick="delSettlement('${esc(jsq(s.id))}')">🗑️</button>`:''}
       </div>
     </div>`;
   }).join('');
@@ -1297,11 +1357,13 @@ async function emailSquadReport(){
 }
 
 async function delSettlement(id){
-  if(!currentUser?.isAdmin){alert('⛔ Admin only!');return;}
+  const st=settlements.find(x=>String(x.id)===String(id));
+  if(!sqCanEdit(st)){alert('⛔ Only the squad owner or the person who recorded it can delete this.');return;}
   if(!confirm('Delete this settlement?'))return;
   if(!isDemoMode&&sb){
-    const{error}=await sb.from('settlements').delete().eq('id',id);
-    if(error){alert('Error: '+error.message);return;}
+    const{data,error}=await sb.from('settlements').delete().eq('id',id).select('id');
+    if(error){alert(sqErrMsg(error));return;}
+    if(!data||!data.length){alert('⛔ Not allowed — or already deleted.');return;}
   }
   settlements=settlements.filter(s=>String(s.id)!==String(id));
   refresh();
@@ -1350,11 +1412,11 @@ async function addPrevBal(){
 }
 
 async function delPrev(id){
-  if(!currentUser?.isAdmin){alert('⛔ Admin only!');return;}
+  if(!currentUser?.isAdmin){alert('⛔ Only the squad owner can delete a carried balance.');return;}
   if(!confirm('Delete this balance?'))return;
   if(!isDemoMode&&sb){
     const{error}=await sb.from('prev_balances').delete().eq('id',id);
-    if(error){alert('Error: '+error.message);return;}
+    if(error){alert(sqErrMsg(error));return;}
   }
   prevBals=prevBals.filter(b=>String(b.id)!==String(id));
   refresh();
@@ -1363,10 +1425,12 @@ async function delPrev(id){
 // ══════════════════════════════════════════
 // ── ADMIN PANEL ────────────────────────────
 // ══════════════════════════════════════════
-function openAdmin(){
-  if(!currentUser?.isAdmin){alert('⛔ Admin only!');return;}
+function openAdmin(forceCreate){
+  const owner=!!currentUser?.isAdmin;
+  if(!owner&&!(forceCreate&&!SQUAD_LEGACY&&!isDemoMode&&sb)){alert('⛔ Only the squad owner can open this. You can still create your own squad from the squad bar.');return;}
   document.getElementById('admin-overlay').classList.add('open');
-  const who=document.getElementById('admin-who'); if(who) who.textContent='👑 '+(currentUser.name||'')+' — Full Control';
+  document.querySelectorAll('.admin-tab').forEach(t=>{ if(t.dataset.t!=='squads') t.style.display=owner?'':'none'; });
+  const who=document.getElementById('admin-who'); if(who) who.textContent=owner?'👑 '+(currentUser.name||'')+' — owner of this squad':'🏘️ Create a squad';
   renderAdminSquads();renderAdminMembers();renderAdminExpenses();renderAdminBalances();
   updateMonthLabels();
 }
@@ -1390,7 +1454,7 @@ function renderAdminMembers(){
       <div class="member-edit-top">
         <div class="member-big-av" style="background:${esc(m.color)}30;border:2px solid ${esc(m.color)}60">${esc(m.emoji)}</div>
         <div><div class="member-edit-name">${esc(m.name)}</div>
-        <div class="member-edit-role">${m.isAdmin?'👑 Admin':'👤 Member'}</div></div>
+        <div class="member-edit-role">${(sqById(ACTIVE_SQUAD)?.roles||{})[m.id]==='owner'?'👑 Owner':'👤 Member'}</div></div>
       </div>
       <div class="edit-row">
         <div><div class="edit-label">Name</div><input class="edit-inp" id="em-name-${esc(i)}" value="${esc(m.name)}" /></div>
@@ -1405,7 +1469,7 @@ function renderAdminMembers(){
       <div style="display:flex;gap:8px;margin-top:6px;">
         <button class="btn-save-member" onclick="saveMember(${esc(i)})" style="flex:1">💾 Save</button>
         ${m.email?`<button onclick="adminSendSquadReport('${esc(jsq(m.id))}','${esc(jsq(m.email))}')" title="Email this member's report" style="padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-weight:800;cursor:pointer;">📧</button>`:''}
-        ${MEMBERS.length>2&&!m.isAdmin?`<button onclick="removeMember(${esc(i)})" style="padding:8px 14px;border-radius:10px;border:none;background:rgba(255,107,107,.15);color:var(--red);font-weight:800;cursor:pointer;border:1px solid rgba(255,107,107,.3)">🗑️</button>`:''}
+        ${MEMBERS.length>1&&m.id!==currentUser.id?`<button onclick="removeMember(${esc(i)})" style="padding:8px 14px;border-radius:10px;border:none;background:rgba(255,107,107,.15);color:var(--red);font-weight:800;cursor:pointer;border:1px solid rgba(255,107,107,.3)">🗑️</button>`:''}
       </div>
     </div>`).join('')}
   <button onclick="addNewMember()" style="width:100%;padding:14px;border-radius:14px;border:2px dashed var(--border);background:transparent;color:var(--accent2);font-family:'Fredoka One',cursive;font-size:1rem;cursor:pointer;margin-top:8px">
@@ -1501,10 +1565,11 @@ async function saveExpense(id){
   const split_between=[...document.querySelectorAll(`#ee-split-${id} input:checked`)].map(cb=>cb.value);
   if(!name||!amount||!paid_by||!date||!split_between.length){alert('⚠️ Fill all fields');return;}
   const month=date.slice(0,7);
-  const updated={name,amount,paid_by,split_between,date,category,month};
+  const updated={name,amount,paid_by,split_between,date,category,month,...sqKeepSplit(expenses.find(e=>String(e.id)===String(id)),split_between)};
   if(!isDemoMode&&sb){
-    const{error}=await sb.from('expenses').update(updated).eq('id',id);
-    if(error){alert('Error: '+error.message);return;}
+    const{data,error}=await sb.from('expenses').update(updated).eq('id',id).select('id');
+    if(error){alert(sqErrMsg(error));return;}
+    if(!data||!data.length){alert('⛔ Not allowed.');return;}
   }
   const idx=expenses.findIndex(e=>String(e.id)===String(id));
   if(idx>-1)expenses[idx]={...expenses[idx],...updated};
@@ -1624,8 +1689,35 @@ function chooseActiveSquad(memberId){
 function applyActiveSquad(){
   const sq=sqById(ACTIVE_SQUAD);
   if(sq) MEMBERS=sq.member_ids.map(id=>ALL_PEOPLE.find(p=>p.id===id)).filter(Boolean);
-  else if(!SQUAD_LEGACY&&SQUADS.length===0&&ALL_PEOPLE.length) MEMBERS=[];
+  else if(!SQUAD_LEGACY&&SQUADS.length===0) MEMBERS=[];
+  sqComputeOwner();
 }
+// v14.6: "admin" now means OWNER OF THE OPEN SQUAD (the person who created it, or a co-owner). Nobody is a global admin here.
+function sqOwnerOf(sq){
+  if(!sq||!currentUser) return false;
+  const me=[currentEmail,currentUser.email].map(x=>String(x||'').toLowerCase()).filter(Boolean);
+  return me.includes(String(sq.created_by||'').toLowerCase())||['owner','admin'].includes((sq.roles||{})[currentUser.id]);
+}
+function sqComputeOwner(){
+  if(!currentUser) return;
+  if(SQUAD_LEGACY||isDemoMode||!sb) return;      // old database / demo keep the old meaning
+  currentUser.isAdmin=sqOwnerOf(sqById(ACTIVE_SQUAD));
+}
+// an entry may be changed / deleted by the squad owner or by the person who added it (the database enforces the same rule)
+function sqCanEdit(e){
+  if(!currentUser) return false;
+  if(isDemoMode||SQUAD_LEGACY||!sb) return !!currentUser.isAdmin;
+  if(currentUser.isAdmin) return true;
+  const me=[currentEmail,currentUser.email].map(x=>String(x||'').toLowerCase()).filter(Boolean);
+  return !!(e&&e.created_by&&me.includes(String(e.created_by).toLowerCase()));
+}
+window.sqCanEdit=sqCanEdit;
+// editing an entry must not silently break a weighted split: keep the weights only when the same people are still ticked
+function sqKeepSplit(old,split){
+  const same=old&&old.split_mode==='weights'&&old.split_weights&&split.length===(old.split_between||[]).length&&split.every(x=>(old.split_between||[]).includes(x));
+  return same?{split_mode:'weights',split_weights:old.split_weights}:{split_mode:'equal',split_weights:null};
+}
+window.sqKeepSplit=sqKeepSplit;
 function persistSquadCache(){
   try{ localStorage.setItem('ifx_sqcache_'+currentEmail, JSON.stringify({user:currentUser,members:MEMBERS,people:ALL_PEOPLE,squads:SQUADS,active:ACTIVE_SQUAD,legacy:SQUAD_LEGACY})); }catch(e){}
 }
@@ -1633,7 +1725,24 @@ function sqErrMsg(err){
   const m=String((err&&err.message)||err||'');
   const x=m.match(/member_has_data:(.+)$/);
   if(x) return `⚠️ ${x[1]} already has expenses, settlements or balances in this squad, so they cannot be removed from it.`;
-  if(/admin_only/.test(m)) return '⛔ Only an admin can do that.';
+  if(/owner_only|admin_only/.test(m)) return '⛔ Only the squad owner can do that.';
+  if(/month_not_closed:(\S+)/.test(m)) return '⚠️ '+m.match(/month_not_closed:(\S+)/)[1]+' is still open — close it first (older data can only be deleted from closed months).';
+  if(/month_closed/.test(m)) return '🔒 That month is closed. Ask the squad owner to reopen it.';
+  if(/bad_member/.test(m)) return '⚠️ Everyone in the entry must be a person of this squad.';
+  if(/bad_weights/.test(m)) return '⚠️ Every included person needs days / weight above 0.';
+  if(/bad_amount/.test(m)) return '⚠️ Amount must be above 0.';
+  if(/need_split/.test(m)) return '⚠️ Tick at least one person in the split.';
+  if(/email_not_registered/.test(m)) return '⚠️ That e-mail is not an iFiNeX user yet. Add the person with a name only (no e-mail), or ask the iFiNeX admin to register the e-mail first.';
+  if(/email_locked/.test(m)) return '⛔ An e-mail address cannot be changed here.';
+  if(/cannot_remove_owner/.test(m)) return '⚠️ The squad owner cannot be removed.';
+  if(/already_closed/.test(m)) return '⚠️ That month is already closed.';
+  if(/not_closed/.test(m)) return '⚠️ That month is not closed.';
+  if(/later_month_closed/.test(m)) return '⚠️ Reopen the newest closed month first (months reopen from the latest backwards).';
+  if(/future_month/.test(m)) return '⚠️ A month can only be closed once it has started.';
+  if(/bill_is_month_close/.test(m)) return '⚠️ This is a month-close bill; reopen the month instead.';
+  if(/bad_retention/.test(m)) return '⚠️ Keep 1 to 60 months, or keep forever.';
+  if(/too_many/.test(m)) return '⚠️ Limit reached (50 squads / 200 people / 60 people per squad).';
+  if(/forbidden|not_registered/.test(m)) return '⛔ Not allowed for this account.';
   if(/need_member/.test(m)) return '⚠️ A squad needs at least one person.';
   if(/bad_name/.test(m)) return '⚠️ Enter a valid name (1–60 characters).';
   if(/bad_email/.test(m)) return '⚠️ That e-mail address does not look right.';
@@ -1648,9 +1757,9 @@ function renderSquadBar(){
   if(SQUAD_LEGACY||isDemoMode||!SQUADS.length&&!currentUser){ bar.style.display='none'; if(dr) dr.style.display='none'; return; }
   const sq=sqById(ACTIVE_SQUAD);
   const visible=SQUADS.filter(x=>!x.is_archived||x.id===ACTIVE_SQUAD);
-  const canSwitch=visible.length>1||!!(currentUser&&currentUser.isAdmin);
+  const canSwitch=true;   // v14.6: everyone can open the sheet to create a squad
   bar.style.display='flex'; bar.classList.toggle('single',!canSwitch);
-  if(!sq){ bar.innerHTML='<div class="sq-ic" style="background:var(--card2)">🕳️</div><div><div class="sq-nm">No squad yet</div><div class="sq-sub">Ask your admin to add you to a squad</div></div>'; if(dr) dr.style.display='none'; return; }
+  if(!sq){ if(dr) dr.style.display='block'; bar.innerHTML='<div class="sq-ic" style="background:var(--card2)">➕</div><div><div class="sq-nm">No squad yet</div><div class="sq-sub">Tap to create your first squad</div></div><div class="sq-car">▾</div>'; if(dr) dr.style.display='none'; return; }
   bar.innerHTML=`<div class="sq-ic" style="background:${esc(sq.color)}30;border:2px solid ${esc(sq.color)}60">${esc(sq.emoji)}</div>`+
     `<div><div class="sq-nm">${esc(sq.name)}${sq.is_archived?' · archived':''}</div><div class="sq-sub">${esc(MEMBERS.length)} people${canSwitch?' · tap to switch squad':''}</div></div>`+(canSwitch?'<div class="sq-car">▾</div>':'');
   if(dr) dr.style.display=canSwitch?'block':'none';
@@ -1659,14 +1768,12 @@ function openSqSheet(){
   if(SQUAD_LEGACY||isDemoMode) return;
   const admin=!!(currentUser&&currentUser.isAdmin);
   const list=SQUADS.filter(x=>!x.is_archived||x.id===ACTIVE_SQUAD);
-  if(list.length<=1&&!admin) return;
   const sh=document.getElementById('sq-sheet');
   sh.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><b style="font-family:'Fredoka One',cursive;font-size:1.1rem">🏘️ Switch squad</b><button class="btn-close" onclick="closeSqSheet()">✕</button></div>`+
     list.map(x=>`<div class="sq-row ${x.id===ACTIVE_SQUAD?'on':''}" onclick="switchSquad(${esc(x.id)})">
       <div class="sq-ic" style="background:${esc(x.color)}30;border:2px solid ${esc(x.color)}60">${esc(x.emoji)}</div>
       <div style="flex:1"><div class="sq-nm">${esc(x.name)}</div><div class="sq-sub">${esc(x.member_ids.length)} people</div></div>${x.id===ACTIVE_SQUAD?'<span style="color:var(--accent3);font-weight:800">✓</span>':''}</div>`).join('')+
-    (admin?`<button class="sq-dash" onclick="closeSqSheet();openAdmin();editSquad(null)">➕ Create new squad</button>
-            <button class="sq-dash" style="margin-top:8px;color:var(--text)" onclick="closeSqSheet();openAdmin();adminTab('squads',document.querySelector('.admin-tab[data-t=squads]'))">⚙️ Manage squads</button>`:'');
+    (`<button class="sq-dash" onclick="closeSqSheet();openAdmin(true);editSquad(null)">➕ Create new squad</button>`)+(admin?`<button class="sq-dash" style="margin-top:8px;color:var(--text)" onclick="closeSqSheet();openAdmin();adminTab('squads',document.querySelector('.admin-tab[data-t=squads]'))">⚙️ Manage squads</button>`:'');
   document.getElementById('sq-scrim').classList.add('open'); sh.classList.add('open');
 }
 function closeSqSheet(){ document.getElementById('sq-scrim').classList.remove('open'); document.getElementById('sq-sheet').classList.remove('open'); }
@@ -1687,8 +1794,9 @@ async function switchSquad(id){
 async function savePerson(p){
   const ap=ALL_PEOPLE.find(x=>x.id===p.id); if(ap) Object.assign(ap,{name:p.name,email:p.email,emoji:p.emoji,color:p.color});
   if(SQUAD_LEGACY||isDemoMode||!sb){ await saveMembers(); return true; }
-  const{error}=await sb.from('members_config').update({name:p.name,email:p.email||'',emoji:p.emoji,color:p.color}).eq('id',p.id);
-  if(error){ alert('⚠️ Could not save: '+error.message); return false; }
+  const{data,error}=await sb.from('members_config').update({name:p.name,email:p.email||'',emoji:p.emoji,color:p.color}).eq('id',p.id).select('id');
+  if(error){ alert(sqErrMsg(error)); return false; }
+  if(!data||!data.length){ alert('⛔ You can only edit your own details, or people you added without an e-mail.'); return false; }
   persistSquadCache(); return true;
 }
 
@@ -1701,16 +1809,16 @@ function renderAdminSquads(){
   if(SQ_EDIT){ renderSquadEditor(el); return; }
   const archived=SQUADS.filter(x=>x.is_archived).length;
   const list=SQUADS.filter(x=>SQ_SHOW_ARCHIVED||!x.is_archived);
-  el.innerHTML=`<div class="info-box" style="margin-bottom:12px">🏘️ Every squad has its own people, expenses, balances and settlements. One person can be in many squads (Squad 4 = some people from Squad 1 + some from Squad 2). A member only sees the squads they are in.</div>`+
+  el.innerHTML=`<div class="info-box" style="margin-bottom:12px">🏘️ Every squad is PRIVATE: only the people inside it can see it or add entries to it — not even the iFiNeX admin can see a squad they are not in. One person can be in many squads. You are the owner of the squads you create.</div>`+
     list.map(x=>`<div class="member-edit-card">
       <div class="member-edit-top"><div class="member-big-av" style="background:${esc(x.color)}30;border:2px solid ${esc(x.color)}60">${esc(x.emoji)}</div>
         <div><div class="member-edit-name">${esc(x.name)}${x.is_archived?' <span style="font-size:.7rem;color:var(--muted)">(archived)</span>':''}${x.id===ACTIVE_SQUAD?' <span class="admin-badge">OPEN</span>':''}</div>
-        <div class="member-edit-role">${esc(x.member_ids.length)} people</div></div></div>
+        <div class="member-edit-role">${esc(x.member_ids.length)} people · ${sqOwnerOf(x)?'👑 you own it':'👤 member'}</div></div></div>
       <div style="margin:8px 0;font-size:.85rem;line-height:1.7">${x.member_ids.map(id=>{const p=ALL_PEOPLE.find(q=>q.id===id);return p?esc(p.emoji)+' '+esc(p.name):'';}).filter(Boolean).join(' · ')||'—'}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn-save-member" style="flex:1" onclick="editSquad(${esc(x.id)})">✏️ Edit / add people</button>
+        ${sqOwnerOf(x)?`<button class="btn-save-member" style="flex:1" onclick="editSquad(${esc(x.id)})">✏️ Edit / add people</button>`:''}
         <button class="btn-save-member" style="flex:1;background:var(--card2);color:var(--text);border:1px solid var(--border)" onclick="switchSquad(${esc(x.id)});closeAdmin()">📂 Open</button>
-        <button onclick="sqArchive(${esc(x.id)},${x.is_archived?'false':'true'})" style="padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-weight:800;cursor:pointer">${x.is_archived?'♻️ Restore':'🗄️ Archive'}</button>
+        ${sqOwnerOf(x)?`<button onclick="sqArchive(${esc(x.id)},${x.is_archived?'false':'true'})" style="padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-weight:800;cursor:pointer">${x.is_archived?'♻️ Restore':'🗄️ Archive'}</button>`:''}
       </div></div>`).join('')+
     `<button class="sq-dash" onclick="editSquad(null)">➕ Create new squad</button>`+
     (archived?`<button class="sq-dash" style="color:var(--muted);font-size:.85rem" onclick="SQ_SHOW_ARCHIVED=!SQ_SHOW_ARCHIVED;renderAdminSquads()">${SQ_SHOW_ARCHIVED?'Hide':'Show'} archived squads (${esc(archived)})</button>`:'');

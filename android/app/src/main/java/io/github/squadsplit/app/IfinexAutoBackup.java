@@ -238,6 +238,10 @@ final class IfinexAutoBackup {
             Context c = ctx.getApplicationContext();
             SharedPreferences p = prefs(c);
             if (!isEnabled(c)) return true;
+            // v14.6: optional schedule - every_days (1 = every night, 7 = weekly, 30 = monthly); skipped nights re-check the next night
+            int every = p.getInt("every_days", 1);
+            long lastOkAt = p.getLong("last_ok", 0L);
+            if (every > 1 && lastOkAt > 0L && System.currentTimeMillis() - lastOkAt < every * 86400000L - 6L * 3600000L) return true;
             try {
                 File snap = new File(c.getFilesDir(), SNAPSHOT);
                 if (!snap.exists() || snap.length() < 50L) {

@@ -100,6 +100,7 @@
     var head = '<div class="section-title">💰 Budget &amp; Salary Planner</div>' +
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;"><button class="btn-tiny" data-act="m-" aria-label="Previous month">‹</button><b style="font-size:.95rem;">' + esc(monthLabel(m)) + '</b><button class="btn-tiny" data-act="m+" aria-label="Next month">›</button></div>' +
       '<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">' + X.button(S.tab==='budget'?'bp_items':S.tab==='goals'?'bp_goals':'bp_income', 'Import / Export / Template') + '<button class="btn-tiny" onclick="window.ifxReports&&ifxReports.open(\'bp\')">📊 Reports &amp; downloads</button><button class="btn-tiny" data-act="bp-clone">📑 Clone this month</button><button class="btn-tiny" onclick="window.ifxCompare&&ifxCompare.open(\'bp\')">🔀 Compare months</button></div>' +
+      '<label style="display:flex;gap:8px;align-items:flex-start;font-size:.8rem;margin:0 0 10px;padding:10px;border-radius:12px;background:var(--card2,rgba(255,255,255,.06));"><input type="checkbox" id="bp-autofill" ' + (autoOn() ? 'checked' : '') + ' onchange="ifxBudget.setAuto(this.checked)" style="margin-top:2px;"><span><b>🔄 Auto-fill budget from my expenses</b> (optional)<br><span style="color:var(--muted);font-size:.74rem;">When ON, every expense you enter adds its category to this month\'s budget (and keeps it updated). Edit a line yourself and it is never changed again. OFF = nothing is added for you.</span></span></label>' +
       '<div class="ptabs">' + [['overview', '📊 Overview'], ['salary', '💼 Salary'], ['budget', '🎯 Budget'], ['goals', '🏆 Goals']].map(function (t) { return '<button class="ptab ' + (S.tab === t[0] ? 'on' : '') + '" data-act="tab" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
     root.innerHTML = head + filt + (S.tab === 'overview' ? vOverview(inc, its) : S.tab === 'salary' ? vSalary(inc, sInc) : S.tab === 'budget' ? vBudget(sIts, its) : vGoals(sGoals));
   }
@@ -262,9 +263,57 @@
     W.ifxLC.onChange('bp', paint);
   }
 
+  // ---------- v14.6 · optional AUTO-FILL: every expense you enter creates / updates its budget line ----------
+  // OFF by default. When ON: each month, every expense category (Expense Tracker entries you spent + personal spend) that has no budget
+  // line gets one automatically (planned = what was spent, group guessed from the name). Lines made this way keep following new entries
+  // until you edit the planned amount yourself — after that the line is yours and is never touched again.
+  var AFK = function () { return 'ifx_bp_autofill_' + low(owner()); }, AFT = function () { return 'ifx_bp_autotrack_' + low(owner()); };
+  var lsGet = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, lsSet = function (k, v) { try { localStorage.setItem(k, v); } catch (e) { } };
+  var autoOn = function () { return lsGet(AFK()) === '1'; };
+  var track = function () { try { return JSON.parse(lsGet(AFT()) || '{}') || {}; } catch (e) { return {}; } };
+  function bucketFor(cat) { var c = low(cat); for (var b in LINES) for (var i = 0; i < LINES[b].length; i++) if (low(LINES[b][i][0]) === c) return b; if (/rent|grocer|veg|milk|cook|bill|electric|water|gas|fuel|petrol|transport|medic|pharm|insur|school|emi|loan/.test(c)) return /emi|loan/.test(c) ? 'debt' : 'needs'; if (/saving|invest|sip|fund/.test(c)) return 'savings'; return 'wants'; }
+  function spentByMonth() {   // { 'YYYY-MM': { lowercat: {name, amt} } }
+    var out = {}, own = low(owner());
+    var add = function (mo, cat, amt) { cat = String(cat || '').trim(); if (!mo || !cat) return; var o = out[mo] || (out[mo] = {}), k = low(cat); (o[k] || (o[k] = { name: cat, amt: 0 })).amt += Number(amt) || 0; };
+    (typeof etEntries !== 'undefined' ? etEntries : []).forEach(function (e) {
+      var t = etTrackers.find(function (x) { return x.id === e.tracker_id; }); if (!t || low(t.user_email) !== own) return;
+      if (low(e.spent_by || t.user_email) !== own) return; add(String(e.entry_date).slice(0, 7), e.category, e.amount);
+    });
+    (typeof myExpenses !== 'undefined' ? myExpenses : []).forEach(function (x) { add(x.month, x.category, x.amount); });
+    return out;
+  }
+  var afBusy = false;
+  async function autoFill(quiet) {
+    if (!autoOn() || afBusy || !root && !sb) return 0; afBusy = true; var made = 0;
+    try {
+      var r = await sb.from('bp_items').select('*').ilike('user_email', escLike(owner())); if (r.error) return 0;
+      var rows = r.data || [], by = {}; rows.forEach(function (x) { by[x.month + '|' + low(x.category)] = x; });
+      var tr = track(), sp = spentByMonth(), ins = [], changed = false, now = Date.now();
+      Object.keys(sp).forEach(function (mo) {
+        Object.keys(sp[mo]).forEach(function (k) {
+          var key = mo + '|' + k, v = sp[mo][k], amt = Math.round(v.amt * 100) / 100, row = by[key];
+          if (!row) { ins.push(Object.assign(base(), { month: mo, category: v.name.slice(0, 80), bucket: bucketFor(v.name), planned: amt })); tr[key] = amt; changed = true; }
+          else if (key in tr) {
+            if (Math.abs(Number(row.planned) - tr[key]) > 0.005) { delete tr[key]; changed = true; }          // the user edited it → hands off
+            else if (Math.abs(amt - tr[key]) > 0.005) { rows._u = (rows._u || []).concat([[row.id, amt, key]]); }
+          }
+        });
+      });
+      if (ins.length) { var q = await sb.from('bp_items').insert(ins); if (q.error) return 0; made += ins.length; }
+      for (var i = 0; i < (rows._u || []).length; i++) { var u = rows._u[i], w = await sb.from('bp_items').update({ planned: u[1] }).eq('id', u[0]); if (!w.error) { tr[u[2]] = u[1]; made++; changed = true; } }
+      if (changed) lsSet(AFT(), JSON.stringify(tr));
+      if (made && S.ready) { var r2 = await sb.from('bp_items').select('*').ilike('user_email', escLike(owner())).order('month', { ascending: false }); if (!r2.error) { S.items = r2.data || []; paint(); } if (!quiet) toast('🔄 Budget auto-filled from your expenses (' + made + ')'); }
+    } catch (e) { /* silent */ } finally { afBusy = false; }
+    return made;
+  }
+  function setAuto(on) { lsSet(AFK(), on ? '1' : '0'); if (on) autoFill(false); else toast('Auto-fill is OFF — your budget lines stay as they are'); paint(); }
+  // keep in step with the Expense Tracker: whenever it reloads its entries, sync the budget (patched once)
+  (function hookEt() { var tries = 0, t = setInterval(function () { tries++; if (typeof W.loadEt === 'function' && !W.loadEt._bp) { var o = W.loadEt; W.loadEt = function () { var p = o.apply(this, arguments); try { Promise.resolve(p).then(function () { autoFill(true); }); } catch (e) { } return p; }; W.loadEt._bp = 1; clearInterval(t); } else if (tries > 40) clearInterval(t); }, 500); })();
+
   // ---------- mount ----------
   W.ifxBudget = {
-    enter: function () { regLC(); if (!root) mount(); if (!S.month) S.month = thisMonth(); load(); },
+    enter: function () { regLC(); if (!root) mount(); if (!S.month) S.month = thisMonth(); load().then(function () { autoFill(true); }); },
+    autoFill: autoFill, setAuto: setAuto, autoOn: autoOn,
     reset: function () { S.ready = false; S.income = []; S.items = []; S.goals = []; if (root) root.innerHTML = ''; }
   };
   function mount() {

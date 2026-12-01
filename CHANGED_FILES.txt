@@ -1,0 +1,17 @@
+iFiNeX app 7.6.0 — upload www/* and android/* (keep folders). Java files need an Android Studio / workflow build.
+www/bill-tracker.html
+www/ifinex-backup.js
+www/ifinex-budget.js
+www/ifinex-edit-plus.js
+www/ifinex-gdrive.js
+www/ifinex-reports.js
+www/ifinex-squad.js
+www/ifinex-standalone.js
+www/ifinex-update.js
+www/ifinex-version.json
+www/squad.html
+www/vendor/ifinex-local.js
+android/app/src/main/java/io/github/squadsplit/app/IfinexAutoBackup.java
+android/app/src/main/java/io/github/squadsplit/app/IfinexBackupPlugin.java
+android/app/build.gradle
+package.json

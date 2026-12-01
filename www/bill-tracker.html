@@ -28,6 +28,7 @@
 <script defer src="vendor/xlsx.full.min.js"></script>
 <script defer src="ifinex-theme.js"></script>
 <script defer src="ifinex-tools.js"></script>
+<script defer src="ifinex-squad.js"></script>
 <script defer src="ifinex-reports.js"></script>
 <script defer src="ifinex-compare.js"></script>
 <script defer src="ifinex-edit-plus.js"></script>
@@ -393,7 +394,7 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
     <div class="login-logo">
       <img class="logo-img" src="assets/ifinex-emblem-192.png" alt="" width="104" height="104" style="width:104px;height:104px;border-radius:50%;">
       <img src="assets/ifinex-wordmark.png" alt="iFiNeX" style="width:230px;max-width:72%;display:block;margin:6px auto 0;border-radius:12px;"><h1 style="position:absolute;left:-9999px;">iFiNeX</h1>
-      <p>Plan · Track · Save · Grow<br><small style="opacity:.7">web v14.4 · app v7.4</small></p>
+      <p>Plan · Track · Save · Grow<br><small style="opacity:.7">web v14.6 · app v7.6</small></p>
     </div>
 
     <div class="error-msg" id="login-error"></div>
@@ -477,7 +478,7 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
     <button class="drawer-item" id="btn-update" onclick="closeDrawer();ifxUpdate.open()">⬆️ Check for updates<span id="upd-dot"></span></button>
     <button class="drawer-item" id="btn-open-admin" style="display:none;" onclick="closeDrawer();openAdmin()">⚙️ Admin</button>
     <button class="drawer-item" onclick="closeDrawer();logout()">🚪 Log out</button>
-    <div id="ifx-ver" style="font-size:.64rem;color:var(--muted);text-align:center;padding:10px;">iFiNeX web v14.4 · app v7.4</div>
+    <div id="ifx-ver" style="font-size:.64rem;color:var(--muted);text-align:center;padding:10px;">iFiNeX web v14.6 · app v7.6</div>
   </aside>
 
   <!-- HOME -->
@@ -1394,9 +1395,9 @@ async function refreshManagingUI(){
   document.getElementById('me-avatar').style.background = managing.color || '#4d96ff';
   document.getElementById('me-name').textContent = managing.name + (managing.email!==me.email ? ' (delegated)' : '');
   renderTrackerBanner();
-  document.getElementById('header-sub').textContent = managing.group_type==='squad_split' ? 'Squad member · expenses, cards & owe tracker' : 'Expenses, cards & owe tracker';
+  document.getElementById('header-sub').textContent = 'Expenses, cards, squads & owe tracker';
   const squadLink = document.getElementById('link-to-squad');
-  if(managing.group_type==='squad_split'){
+  if(true){   // v14.6: Squad Split is open to every registered user
     squadLink.style.display='inline-block';
     // Carries the managed identity across to Squad Split too, so a
     // delegate viewing a squad member's Bill Tracker sees that SAME
@@ -1605,7 +1606,7 @@ function fillPayeeEmailDatalist(){
 const HUB_TILES=[
  ['Bill Tracker','bill','#FF9D4D','🧾','Bills, spend & who owes whom',()=>switchPage('home')],
  ['General Expense Tracker','expense','#FFD93D','🪙','Monthly / period trackers',()=>{etTab='period';switchPage('et');}],
- ['Squad Split','squad','#4DD0E1','👥','Split costs with the squad',()=>{location.href='squad.html'+(managing&&me&&managing.email&&me.email&&managing.email.toLowerCase()!==me.email.toLowerCase()?'?as='+encodeURIComponent(managing.email):'');},()=>managing&&managing.group_type==='squad_split'],
+ ['Squad Split','squad','#4DD0E1','👥','Split costs with the squad',()=>{location.href='squad.html'+(managing&&me&&managing.email&&me.email&&managing.email.toLowerCase()!==me.email.toLowerCase()?'?as='+encodeURIComponent(managing.email):'');},()=>!!managing],
  ['Shared Card Payment','card','#4DB8FF','💳','Cards, due dates, shared access',()=>switchPage('cards')],
  ['Budgeting Tools','budget','#6BCB77','📈','Budget, salary split & goals',()=>switchPage('budget')],
  ['Event Expense Tracker','event','#FF6B6B','🎟️','Weddings, parties, occasions',()=>{etTab='occasion';switchPage('et');}],
@@ -2076,9 +2077,8 @@ async function gatherReportData(email, fromDate, toDate){
     ]);
     let netAllTime=0;
     (allExp||[]).forEach(e=>{
-      const share=Number(e.amount)/(e.split_between?.length||1);
       if(e.paid_by===member.id) netAllTime+=Number(e.amount);
-      if(e.split_between?.includes(member.id)) netAllTime-=share;
+      if(e.split_between?.includes(member.id)) netAllTime-=(window.ifxSqShare?window.ifxSqShare(e,member.id):Number(e.amount)/(e.split_between?.length||1));
     });
     (prevBals||[]).forEach(p=>{ if(p.to_member===member.id) netAllTime+=Number(p.amount); if(p.from_member===member.id) netAllTime-=Number(p.amount); });
     (settles||[]).forEach(s=>{ if(s.to_member===member.id) netAllTime-=Number(s.amount); if(s.from_member===member.id) netAllTime+=Number(s.amount); });
@@ -2271,7 +2271,7 @@ async function addExpense(){
   toast('Spend saved ✓'); renderHome(); renderCards();
   const { data, error } = await sb.from('bill_expenses').insert(row).select().single();
   if(error||!data){ myExpenses=myExpenses.filter(x=>x!==tmp); document.getElementById('add-desc').value=desc; document.getElementById('add-amount').value=amount; renderHome(); renderCards(); toast('❌ Not saved — '+((error&&error.message)||'try again')); return; }
-  Object.assign(tmp,data);
+  Object.assign(tmp,data); try{ window.ifxBudget&&ifxBudget.autoFill&&ifxBudget.autoFill(true); }catch(e){}   // v14.6: optional budget auto-fill
   // Stays on the Add page — jumping back to Home after every single entry
   // was the reported annoyance, especially when logging several in a row.
 }
