@@ -30,6 +30,7 @@
 <script defer src="ifinex-tools.js"></script>
 <script defer src="ifinex-squad.js"></script>
 <script defer src="ifinex-reports.js"></script>
+<script defer src="ifinex-dash.js"></script>
 <script defer src="ifinex-compare.js"></script>
 <script defer src="ifinex-edit-plus.js"></script>
 <script defer src="ifinex-standalone.js"></script>
@@ -394,7 +395,7 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
     <div class="login-logo">
       <img class="logo-img" src="assets/ifinex-emblem-192.png" alt="" width="104" height="104" style="width:104px;height:104px;border-radius:50%;">
       <img src="assets/ifinex-wordmark.png" alt="iFiNeX" style="width:230px;max-width:72%;display:block;margin:6px auto 0;border-radius:12px;"><h1 style="position:absolute;left:-9999px;">iFiNeX</h1>
-      <p>Plan · Track · Save · Grow<br><small style="opacity:.7">web v14.7 · app v7.7</small></p>
+      <p>Plan · Track · Save · Grow<br><small style="opacity:.7">web v14.8 · app v7.8</small></p>
     </div>
 
     <div class="error-msg" id="login-error"></div>
@@ -478,7 +479,7 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
     <button class="drawer-item" id="btn-update" onclick="closeDrawer();ifxUpdate.open()">⬆️ Check for updates<span id="upd-dot"></span></button>
     <button class="drawer-item" id="btn-open-admin" style="display:none;" onclick="closeDrawer();openAdmin()">⚙️ Admin</button>
     <button class="drawer-item" onclick="closeDrawer();logout()">🚪 Log out</button>
-    <div id="ifx-ver" style="font-size:.64rem;color:var(--muted);text-align:center;padding:10px;">iFiNeX web v14.7 · app v7.7</div>
+    <div id="ifx-ver" style="font-size:.64rem;color:var(--muted);text-align:center;padding:10px;">iFiNeX web v14.8 · app v7.8</div>
   </aside>
 
   <!-- HOME -->
@@ -1604,6 +1605,7 @@ function fillPayeeEmailDatalist(){
 
 // ── NAV ──────────────────────────────────────
 const HUB_TILES=[
+ ['Dashboard — all modules','budget','#4DD0E1','📊','Totals of every module at a glance',()=>{ if(window.ifxDash) ifxDash.open('all'); else toast('Dashboard is still loading — try again'); }],
  ['Bill Tracker','bill','#FF9D4D','🧾','Bills, spend & who owes whom',()=>switchPage('home')],
  ['General Expense Tracker','expense','#FFD93D','🪙','Monthly / period trackers',()=>{etTab='period';switchPage('et');}],
  ['Squad Split','squad','#4DD0E1','👥','Split costs with the squad',()=>{location.href='squad.html'+(managing&&me&&managing.email&&me.email&&managing.email.toLowerCase()!==me.email.toLowerCase()?'?as='+encodeURIComponent(managing.email):'');},()=>!!managing],

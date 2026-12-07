@@ -1,4 +1,4 @@
-iFiNeX app 7.7.0 — upload www/* android/* package.json (keep folders):
+iFiNeX app 7.8.0 — upload www/* android/* package.json (keep folders):
 www/bill-tracker.html
 www/ifinex-backup.js
 www/ifinex-budget.js
@@ -6,6 +6,7 @@ www/ifinex-edit-plus.js
 www/ifinex-gdrive.js
 www/ifinex-reports.js
 www/ifinex-squad.js
+www/ifinex-dash.js
 www/ifinex-standalone.js
 www/ifinex-update.js
 www/ifinex-version.json

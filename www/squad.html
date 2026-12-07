@@ -27,6 +27,7 @@
 <script defer src="ifinex-theme.js"></script>
 <script defer src="ifinex-tools.js"></script>
 <script defer src="ifinex-squad.js"></script>
+<script defer src="ifinex-dash.js"></script>
 <script defer src="ifinex-reports.js"></script>
 <script defer src="ifinex-edit-plus.js"></script>
 <script defer src="ifinex-standalone.js"></script>
@@ -384,6 +385,7 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
     <a class="drawer-item" href="bill-tracker.html">🧭 iFiNeX Hub</a>
     <button class="drawer-item" onclick="closeDrawer()">💸 Squad Split</button>
     <button class="drawer-item" id="drawer-squads" style="display:none;" onclick="closeDrawer();openSqSheet()">🏘️ Switch / create squad</button>
+    <button class="drawer-item" onclick="closeDrawer();ifxDash.open('squad')">📊 Dashboard — all my squads</button>
     <button class="drawer-item" onclick="closeDrawer();ifxXfer.open('sq_expenses')">⇅ Excel import / export</button>
     <a class="drawer-item" href="bill-tracker.html">🧾 Bill Tracker</a>
     <a class="drawer-item" href="bill-tracker.html#et">🧮 Expense Tracker</a>
@@ -398,6 +400,7 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
   <!-- HOME -->
   <div id="page-home" class="page active">
     <div id="demo-notice" style="display:none;"></div>
+    <div id="sq-dash-host"></div>
     <div class="section-title">👥 The Squad</div>
     <div class="members-grid" id="squad-grid"></div>
     <div class="section-title">📅 Expenses</div>
@@ -982,7 +985,13 @@ function refresh(){
   renderPrevBals();
   populatePrevBalDropdowns();
   try{ if(window.sqBill&&document.getElementById('page-bill').classList.contains('active')) sqBill.render(); }catch(e){}
+  sqDashMount();
 }
+let _sqDashT=null;
+function sqDashMount(){   // v14.8: dashboard strip on the Squad home (all my squads, per person, per squad)
+  clearTimeout(_sqDashT); _sqDashT=setTimeout(()=>{ try{ const h=document.getElementById('sq-dash-host'); if(h&&window.ifxDash&&!isDemoModeNoBackend()) ifxDash.mount('squad',h); }catch(e){} },400);
+}
+function isDemoModeNoBackend(){ try{ return !sb; }catch(e){ return true; } }
 
 // ── MONTH ────────────────────────────────────
 function changeMonth(d){
