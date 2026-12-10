@@ -405,7 +405,8 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
       <label class="form-label">Your email</label>
       <input type="email" class="form-input" id="email-input" placeholder="you@example.com" autocomplete="email">
       <button class="btn btn-primary" id="btn-send-otp" onclick="sendOTP()">Send Code →</button>
-      <p style="text-align:center;font-size:.72rem;color:var(--muted);">Only emails already added by your admin can sign in</p>
+      <div id="inv-banner" style="display:none;background:rgba(107,203,119,.1);border:1px solid rgba(107,203,119,.4);border-radius:12px;padding:12px 14px;margin-top:12px;font-size:.8rem;line-height:1.5"></div>
+      <p style="text-align:center;font-size:.72rem;color:var(--muted);">Only emails added by your admin, or invited to a squad, can sign in</p>
     </div>
 
     <div class="step" id="step-otp">
@@ -423,7 +424,7 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
       <div class="not-registered">
         <span class="big-emoji">🔒</span>
         <p style="font-weight:800;margin-bottom:6px;">Not added yet</p>
-        <p style="font-size:.82rem;color:var(--muted);margin-bottom:20px;">This email hasn't been added to iFiNeX. Ask your admin to add you first.</p>
+        <p style="font-size:.82rem;color:var(--muted);margin-bottom:20px;">This email hasn't been added to iFiNeX. Ask your admin to add you — or, if someone invited you to a squad, ask them to send a new invite link (links expire).</p>
       </div>
       <button class="btn btn-ghost" onclick="backToEmail()">← Try another email</button>
     </div>
@@ -1180,6 +1181,7 @@ async function ifxBoot(){
     document.getElementById('pe-date').value = localDateStr(new Date());
     document.getElementById('ow-month').value = viewMonth;
     buildOTPBoxes();
+    ifxInviteInit();   // v14.9: squad invitation link (?invite=…)
     registerServiceWorker(); // registration only — no permission prompt yet, that's a deliberate user action
 
     // v8.3 persistent login: restore the stored session (3 storage places, retries, never falls back to the login form
@@ -1193,6 +1195,7 @@ async function ifxBoot(){
       // v8.4 FAST PATH: a cached profile + remembered account = open the app instantly, refresh in the background
       try{
         const c = JSON.parse(ifxKeep.get('prof_'+currentEmail)||'null'), rem = getRememberedManaging();
+        if(c && c.me && c.me.group_type==='squad_guest' && c.options && c.options.length===1){ location.replace('squad.html'); return; }   // v14.9: invited guests live in Squad Split only
         if(c && c.me && Array.isArray(c.options) && c.options.length){
           const pick = c.options.find(o=>o.email.toLowerCase()===currentEmail) || c.options[0];   // v8.8: ALWAYS open your own account (or the first delegated one if you have none); switching is only via the 🔀 Switch button
           if(pick){ window._accountOptions=c.options; me=c.me; iAmAdminDelegate=!!c.iAmAdminDelegate; managing=pick; enterApp(); tryEnter(true).catch(e=>console.warn('profile refresh',e)); return; }
@@ -1209,6 +1212,34 @@ async function ifxBoot(){
   }
 }
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',ifxBoot); else ifxBoot();
+
+// ── v14.9 SQUAD INVITATIONS ──
+// An invite link is <site>/bill-tracker.html?invite=<64 hex>. The token only proves "you were invited"; the e-mail it is bound to
+// is what you must sign in with (6-digit code sent to it). The database decides everything — nothing here is trusted.
+function ifxInviteTok(){
+  try{ const u=new URLSearchParams(location.search).get('invite'); const t=String(u||localStorage.getItem('ifx_invite')||'').toLowerCase(); return /^[0-9a-f]{64}$/.test(t)?t:''; }catch(e){ return ''; }
+}
+async function ifxInviteInit(){
+  const t=ifxInviteTok(); if(!t) return;
+  try{ localStorage.setItem('ifx_invite',t); }catch(e){}
+  try{
+    const b=document.getElementById('inv-banner'); if(!b) return;
+    const r=await sb.rpc('squad_invite_peek',{p_token:t}); const d=r&&r.data; if(!d) return;
+    b.textContent='';
+    const line=(txt,bold)=>{ const e=document.createElement(bold?'b':'span'); e.textContent=txt; b.appendChild(e); };
+    if(d.state==='pending'){
+      line('🎉 '+(d.inviter||'Someone')+' invited you to the squad “'+(d.squad||'')+'”'+(d.role==='viewer'?' (view only)':'')+'.',true);
+      b.appendChild(document.createElement('br'));
+      line('Sign in with '+d.email+' — we send a 6-digit code to that e-mail. No password, no registration.');
+      const inp=document.getElementById('email-input'); if(inp&&!inp.value) inp.value=d.email;
+    } else {
+      line({expired:'⏳ This invitation has expired.',revoked:'🚫 This invitation was cancelled.',accepted:'✅ This invitation was already used — just sign in with '+(d.email||'your e-mail')+'.',unknown:'⚠️ This invitation link is not valid.'}[d.state]||'⚠️ This invitation link is not valid.',true);
+      if(d.state!=='accepted'){ b.appendChild(document.createElement('br')); line('Ask the person who invited you to send a new link.'); }
+      try{ localStorage.removeItem('ifx_invite'); }catch(e){}
+    }
+    b.style.display='block';
+  }catch(e){ console.warn('invite peek',e); }
+}
 
 // ── LOGIN: send/verify OTP (Supabase Auth, same pattern as Squad Split) ──
 async function sendOTP(){
@@ -1259,6 +1290,10 @@ function backToEmail(){
   clearInterval(timerInterval);
 }
 async function tryEnter(silent){
+  if(!window._ifxClaimed){   // v14.9: turn any pending squad invitation for this e-mail into access (a guest row is created if needed)
+    window._ifxClaimed=1;
+    try{ const cr=await sb.rpc('squad_invite_claim'); if(cr&&cr.data&&cr.data.claimed){ try{ localStorage.removeItem('ifx_invite'); }catch(e){} } }catch(e){ console.warn('invite claim',e); }
+  }
   const [ownRes, delRes] = await Promise.all([
     sb.from('app_users').select('*').ilike('email', escLike(currentEmail)).maybeSingle(),
     sb.from('app_users').select('*').ilike('delegate_email', escLike(currentEmail))
@@ -1266,6 +1301,10 @@ async function tryEnter(silent){
   if(ownRes.error || delRes.error) throw (ownRes.error || delRes.error);   // v8.3: a failed lookup is NOT "not registered"
   const own = ownRes.data || null;
   const delegated = delRes.data || [];
+  if(own && own.group_type==='squad_guest' && delegated.length===0){   // v14.9: invited guest → Squad Split only
+    try{ ifxKeep.set('prof_'+currentEmail, JSON.stringify({me:own, options:[own], iAmAdminDelegate:false})); }catch(e){}
+    location.replace('squad.html'); return;
+  }
   if(!own && delegated.length===0){
     if(silent){ ifxKeep.del('prof_'+currentEmail); document.getElementById('screen-app').classList.remove('active'); document.getElementById('screen-login').classList.add('active'); }
     document.getElementById('step-otp').classList.remove('active');

@@ -1150,7 +1150,10 @@ function renderWeights(){
     on.map(id=>{const m=MEMBERS.find(x=>x.id===id);return `<div style="display:flex;align-items:center;gap:8px;margin:4px 0"><span style="flex:1">${esc(m?.emoji)} ${esc(m?.name)}</span><input type="number" min="0.01" step="any" data-w="${esc(id)}" value="${esc(keep[id]||'1')}" style="width:90px"></div>`;}).join('');
 }
 
+function sqIsViewer(){ const sq=sqById(ACTIVE_SQUAD); return !!(sq&&currentUser&&(sq.roles||{})[currentUser.id]==='viewer'); }
+function sqApplyViewer(){ const v=sqIsViewer(); document.querySelectorAll('.nav-btn').forEach(b=>{ if(/showPage\('add'/.test(b.getAttribute('onclick')||'')) b.style.display=v?'none':''; }); }
 async function addExpense(){
+  if(sqIsViewer()){ showToast('👀 View-only access — you cannot add entries'); return; }
   const name=document.getElementById('inp-name').value.trim();
   const amount=parseFloat(document.getElementById('inp-amount').value);
   const paid_by=document.getElementById('inp-paidby').value;
@@ -1707,6 +1710,7 @@ function applyActiveSquad(){
   if(sq) MEMBERS=sq.member_ids.map(id=>ALL_PEOPLE.find(p=>p.id===id)).filter(Boolean);
   else if(!SQUAD_LEGACY&&SQUADS.length===0) MEMBERS=[];
   sqComputeOwner();
+  try{ sqApplyViewer(); }catch(e){}
 }
 // v14.6: "admin" now means OWNER OF THE OPEN SQUAD (the person who created it, or a co-owner). Nobody is a global admin here.
 function sqOwnerOf(sq){
@@ -1748,7 +1752,7 @@ function sqErrMsg(err){
   if(/bad_weights/.test(m)) return '⚠️ Every included person needs days / weight above 0.';
   if(/bad_amount/.test(m)) return '⚠️ Amount must be above 0.';
   if(/need_split/.test(m)) return '⚠️ Tick at least one person in the split.';
-  if(/email_not_registered/.test(m)) return '⚠️ That e-mail is not an iFiNeX user yet. Add the person with a name only (no e-mail), or ask the iFiNeX admin to register the e-mail first.';
+  if(/email_not_registered/.test(m)) return '⚠️ That e-mail is not an iFiNeX user yet. Use the 📨 Invite by e-mail card below instead — the person joins with a link, no admin needed.';
   if(/email_locked/.test(m)) return '⛔ An e-mail address cannot be changed here.';
   if(/cannot_remove_owner/.test(m)) return '⚠️ The squad owner cannot be removed.';
   if(/already_closed/.test(m)) return '⚠️ That month is already closed.';
@@ -1757,6 +1761,15 @@ function sqErrMsg(err){
   if(/future_month/.test(m)) return '⚠️ A month can only be closed once it has started.';
   if(/bill_is_month_close/.test(m)) return '⚠️ This is a month-close bill; reopen the month instead.';
   if(/bad_retention/.test(m)) return '⚠️ Keep 1 to 60 months, or keep forever.';
+  if(/viewer_read_only/.test(m)) return '👀 You have view-only access to this squad.';
+  if(/guest_name_only/.test(m)) return '⚠️ Guests can add a person by name only (no e-mail). Ask the squad owner to invite that e-mail.';
+  if(/guest_cannot_invite/.test(m)) return '⛔ Guests cannot send invitations.';
+  if(/invites_disabled/.test(m)) return '⛔ Invitations are switched off by the iFiNeX admin.';
+  if(/bad_email/.test(m)) return '⚠️ That does not look like an e-mail address.';
+  if(/own_email/.test(m)) return '⚠️ That is your own e-mail.';
+  if(/invite_not_found/.test(m)) return '⚠️ Invitation not found.';
+  if(/already_accepted/.test(m)) return '✅ That invitation was already accepted.';
+  if(/invite_revoked/.test(m)) return '⚠️ That invitation was cancelled.';
   if(/too_many/.test(m)) return '⚠️ Limit reached (50 squads / 200 people / 60 people per squad).';
   if(/forbidden|not_registered/.test(m)) return '⛔ Not allowed for this account.';
   if(/need_member/.test(m)) return '⚠️ A squad needs at least one person.';
@@ -1822,7 +1835,7 @@ function renderAdminSquads(){
   const el=document.getElementById('squad-admin-body'); if(!el) return;
   if(isDemoMode){ el.innerHTML='<div class="info-box">Squads need the live database.</div>'; return; }
   if(SQUAD_LEGACY){ el.innerHTML='<div class="info-box">⚠️ Your database has not been upgraded for multiple squads yet. Run <b>iFiNeX v9.3 - Multi-squad.sql</b> once in Supabase → SQL Editor, then reload this page.</div>'; return; }
-  if(SQ_EDIT){ renderSquadEditor(el); return; }
+  if(SQ_EDIT){ renderSquadEditor(el); renderSquadEditorAfter(); return; }
   const archived=SQUADS.filter(x=>x.is_archived).length;
   const list=SQUADS.filter(x=>SQ_SHOW_ARCHIVED||!x.is_archived);
   el.innerHTML=`<div class="info-box" style="margin-bottom:12px">🏘️ Every squad is PRIVATE: only the people inside it can see it or add entries to it — not even the iFiNeX admin can see a squad they are not in. One person can be in many squads. You are the owner of the squads you create.</div>`+
@@ -1871,11 +1884,14 @@ function renderSquadEditor(el){
       <div style="font-size:.7rem;color:var(--muted);margin-bottom:8px">With an e-mail the person can log in to Squad Split (it is registered for you). Without one they are a name only: they can be in splits but cannot log in. The same e-mail is never added twice — the existing person is reused.</div>
       <button class="btn-save-member" style="margin-top:0" onclick="sqNewPerson()">➕ Add person &amp; select</button>
     </div>
+    <div class="section-title" style="font-size:.95rem">📨 Invite by e-mail / WhatsApp</div>
+    <div class="card" id="inv-card">${invCardHtml(e)}</div>
     <div style="display:flex;gap:8px;margin-top:10px">
       <button class="btn-save-member" style="flex:2;margin-top:0" onclick="saveSquadEdit()">💾 Save squad</button>
       <button class="btn-save-member" style="flex:1;margin-top:0;background:var(--card2);color:var(--text);border:1px solid var(--border)" onclick="SQ_EDIT=null;renderAdminSquads()">Cancel</button>
     </div>`;
 }
+function renderSquadEditorAfter(){ if(SQ_EDIT&&SQ_EDIT.id!=null&&!isDemoMode&&!(window.IFX_CFG&&IFX_CFG.mode==='standalone')) sqInvLoad(); }
 function sqToggle(id){
   sqSyncEdit(); const i=SQ_EDIT.members.indexOf(id);
   if(i>-1) SQ_EDIT.members.splice(i,1); else SQ_EDIT.members.push(id);
@@ -1891,6 +1907,99 @@ async function sqNewPerson(){
   if(!ALL_PEOPLE.find(p=>p.id===data)) ALL_PEOPLE.push({id:data,name,email:email.toLowerCase(),emoji,color,is_admin:false,isAdmin:false,sort_order:ALL_PEOPLE.length});
   if(!SQ_EDIT.members.includes(data)) SQ_EDIT.members.push(data);
   renderAdminSquads(); showToast('✅ '+name+' selected — press Save squad to finish');
+}
+// ── v14.9 INVITATIONS (owner → e-mail / WhatsApp / link; invitee signs in with the invited e-mail) ──
+let SQ_INV=[], INV_OUT=[];
+function invStandalone(){ return isDemoMode||!sb||(window.IFX_CFG&&IFX_CFG.mode==='standalone'); }
+function invBase(){ try{ const s=String((window.IFX_CFG&&IFX_CFG.site)||''); if(/^https:\/\//.test(s)) return s.replace(/\/*$/,'/'); }catch(e){} return location.origin+location.pathname.replace(/[^/]*$/,''); }
+function invLink(tok){ return invBase()+'bill-tracker.html?invite='+tok; }
+function invText(name,email,tok,sqName){
+  const me=(currentUser&&currentUser.name)||'A friend';
+  return 'Hi'+(name?' '+name:'')+'! '+me+' invited you to the squad “'+sqName+'” on iFiNeX (shared expenses).\n\n1) Open: '+invLink(tok)+'\n2) Sign in with THIS e-mail: '+email+' (a 6-digit code is sent to it — no password)\n\nOn Android? Install the iFiNeX app, tap “Server”, and paste the link above into “I have an invite link”.\nThe link works for a limited time.';
+}
+function invCardHtml(e){
+  if(invStandalone()) return '<div class="info-box">Invitations need a Server connection. In Standalone mode the data stays on this one phone, so nobody else can join.</div>';
+  if(e.id==null) return '<div class="info-box">💾 Save the squad first, then come back to invite people by e-mail or WhatsApp.</div>';
+  return `<div style="font-size:.72rem;color:var(--muted);margin-bottom:8px;line-height:1.5">Type one person per line: <b>name, e-mail</b> (or just the e-mail). Up to 50. We create a private link for each — send it by WhatsApp, e-mail or any chat. They sign in with that e-mail and can add entries right away.</div>
+    <textarea class="edit-inp" id="inv-lines" rows="4" style="width:100%;resize:vertical" placeholder="Sara, sara@example.com&#10;ali@example.com"></textarea>
+    <div class="edit-row" style="margin-top:8px"><div><div class="edit-label">They can</div><select class="edit-inp" id="inv-role"><option value="member">Add &amp; edit entries (Member)</option><option value="viewer">Only look (View only)</option></select></div><div></div></div>
+    <button class="btn-save-member" style="margin-top:6px" id="inv-go" onclick="sqInviteCreate()">📨 Create invite links</button>
+    <div id="inv-out"></div><div id="inv-list" style="margin-top:10px"></div>`;
+}
+function invParse(txt){
+  const out=[], seen=new Set();
+  String(txt||'').split(/[\n;]+/).forEach(line=>{
+    line=line.trim(); if(!line) return;
+    const m=line.match(/[^\s,<>()"']+@[^\s,<>()"']+\.[^\s,<>()"']+/);
+    if(!m){ out.push({bad:line}); return; }
+    const email=m[0].toLowerCase(); if(seen.has(email)) return; seen.add(email);
+    out.push({email,name:line.replace(m[0],'').replace(/[<>(),"';]/g,' ').replace(/\s+/g,' ').trim().slice(0,60)});
+  });
+  return out;
+}
+function renderInvOut(fails){
+  const el=document.getElementById('inv-out'); if(!el) return;
+  el.innerHTML=(fails&&fails.length?`<div class="info-box" style="margin-top:8px;color:var(--red)">${fails.map(x=>esc(x)).join('<br>')}</div>`:'')+
+    INV_OUT.map((o,i)=>`<div class="member-edit-card" style="margin-top:8px"><div style="font-weight:800">${esc(o.name)} <span style="font-weight:400;color:var(--muted);font-size:.8rem">${esc(o.email)}${o.role==='viewer'?' · view only':''}</span></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+        <button class="btn-save-member" style="flex:1;margin-top:0;background:#25d366;color:#04210d" onclick="invAct('wa',${i})">💬 WhatsApp</button>
+        <button class="btn-save-member" style="flex:1;margin-top:0" onclick="invAct('mail',${i})">✉️ E-mail</button>
+        <button class="btn-save-member" style="flex:1;margin-top:0;background:var(--card2);color:var(--text);border:1px solid var(--border)" onclick="invAct('copy',${i})">📋 Copy</button>
+        <button class="btn-save-member" style="flex:1;margin-top:0;background:var(--card2);color:var(--text);border:1px solid var(--border)" onclick="invAct('share',${i})">↗️ Share…</button>
+      </div></div>`).join('');
+}
+async function invCopy(t){ try{ await navigator.clipboard.writeText(t); showToast('📋 Invite copied — paste it in any chat'); }catch(e){ prompt('Copy this invite:',t); } }
+function invAct(kind,i){
+  const o=INV_OUT[i]; if(!o) return; const sqName=(sqById(SQ_EDIT&&SQ_EDIT.id)||{}).name||'';
+  const t=invText(o.name,o.email,o.token,sqName);
+  if(kind==='wa') window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank','noopener');
+  else if(kind==='mail') location.href='mailto:'+o.email+'?subject='+encodeURIComponent('Join our squad on iFiNeX')+'&body='+encodeURIComponent(t);
+  else if(kind==='share'){ if(navigator.share) navigator.share({title:'iFiNeX squad invite',text:t}).catch(()=>{}); else invCopy(t); }
+  else invCopy(t);
+}
+async function sqInviteCreate(){
+  if(!SQ_EDIT||SQ_EDIT.id==null) return;
+  const rows=invParse(document.getElementById('inv-lines').value), good=rows.filter(r=>!r.bad), bad=rows.filter(r=>r.bad);
+  if(!good.length){ alert('⚠️ Type at least one e-mail address (one person per line).'); return; }
+  if(good.length>50){ alert('⚠️ Maximum 50 invitations at once.'); return; }
+  const role=document.getElementById('inv-role').value==='viewer'?'viewer':'member', btn=document.getElementById('inv-go');
+  btn.disabled=true; sqSyncEdit(); INV_OUT=[]; const fails=bad.map(b=>b.bad+' — not an e-mail address');
+  for(const r of good){
+    const{data,error}=await sb.rpc('squad_invite_create',{p_squad:SQ_EDIT.id,p_name:r.name,p_email:r.email,p_role:role});
+    if(error){ fails.push(r.email+' — '+sqErrMsg(error)); continue; }
+    INV_OUT.push({name:data.name,email:data.email,token:data.token,role:data.role});
+    // the database already put this person into the squad — mirror it so "Save squad" does not remove them again
+    if(!ALL_PEOPLE.find(p=>p.id===data.member_id)) ALL_PEOPLE.push({id:data.member_id,name:data.name,email:data.email,emoji:'😎',color:COLORS[ALL_PEOPLE.length%COLORS.length],is_admin:false,isAdmin:false,sort_order:ALL_PEOPLE.length});
+    if(!SQ_EDIT.members.includes(data.member_id)) SQ_EDIT.members.push(data.member_id);
+  }
+  btn.disabled=false; document.getElementById('inv-lines').value='';
+  renderInvOut(fails); await sqInvLoad(true);
+  if(INV_OUT.length) showToast('✅ '+INV_OUT.length+' invite link'+(INV_OUT.length>1?'s':'')+' ready — send them below');
+}
+async function sqInvLoad(keepOut){
+  if(!SQ_EDIT||SQ_EDIT.id==null||!sb) return;
+  const{data,error}=await sb.rpc('squad_invite_list',{p_squad:SQ_EDIT.id});
+  SQ_INV=error?[]:(data||[]); const el=document.getElementById('inv-list'); if(!el) return;
+  if(!keepOut) renderInvOut([]);
+  const lab={pending:'⏳ waiting',accepted:'✅ joined',expired:'⌛ expired',revoked:'🚫 cancelled'};
+  el.innerHTML=SQ_INV.length?`<div class="edit-label">Invitations sent</div>`+SQ_INV.map((x,i)=>`<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border);font-size:.8rem">
+      <div style="flex:1;min-width:0"><b>${esc(x.name||'')}</b> <span style="color:var(--muted)">${esc(x.email)}</span><br><span style="color:var(--muted)">${esc(lab[x.status]||x.status)}${x.role==='viewer'?' · view only':''}</span></div>
+      ${x.status==='pending'||x.status==='expired'?`<button class="btn-save-member" style="margin:0;padding:6px 10px;width:auto" onclick="sqInvRenew(${i})">🔁 New link</button>`:''}
+      ${x.status==='pending'||x.status==='expired'?`<button class="btn-save-member" style="margin:0;padding:6px 10px;width:auto;background:var(--card2);color:var(--red);border:1px solid var(--border)" onclick="sqInvRevoke(${i})">✖</button>`:''}</div>`).join(''):'';
+}
+async function sqInvRenew(i){
+  const x=SQ_INV[i]; if(!x) return;
+  const{data,error}=await sb.rpc('squad_invite_renew',{p_invite:x.id});
+  if(error){ alert(sqErrMsg(error)); return; }
+  INV_OUT=[{name:data.name,email:data.email,token:data.token,role:data.role}]; renderInvOut([]); await sqInvLoad(true);
+}
+async function sqInvRevoke(i){
+  const x=SQ_INV[i]; if(!x||!confirm('Cancel the invitation for '+x.email+'?')) return;
+  const{error}=await sb.rpc('squad_invite_revoke',{p_invite:x.id});
+  if(error){ alert(sqErrMsg(error)); return; }
+  sqSyncEdit(); await loadMembers(); const sq=sqById(SQ_EDIT.id);
+  if(sq&&x.member_id&&!(sq.member_ids||[]).includes(x.member_id)){ const k=SQ_EDIT.members.indexOf(x.member_id); if(k>-1) SQ_EDIT.members.splice(k,1); }
+  INV_OUT=[]; renderAdminSquads(); showToast('🚫 Invitation cancelled');
 }
 async function saveSquadEdit(){
   sqSyncEdit(); const e=SQ_EDIT, name=(e.name||'').trim();

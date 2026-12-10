@@ -329,10 +329,17 @@
     },
     squad_set_role: function (a) {
       if (!isOwner(a.p_squad)) throw sqErr('owner_only');
-      if (a.p_role !== 'admin' && a.p_role !== 'member') throw sqErr('bad_role');
+      if (a.p_role !== 'admin' && a.p_role !== 'member' && a.p_role !== 'viewer') throw sqErr('bad_role');
       var x = tbl('squad_members').find(function (r) { return same(r.squad_id, a.p_squad) && same(r.member_id, a.p_member) && r.role !== 'owner'; });
       if (!x) throw sqErr('unknown_member'); x.role = a.p_role; return { data: null };
     },
+    squad_invite_info: function () { return { data: { enabled: false, guest: false, guests_can_invite: false, expiry_days: 7 } }; },
+    squad_invite_claim: function () { return { data: { claimed: 0, squads: [], guest: false, registered: true } }; },
+    squad_invite_peek: function () { return { data: { state: 'unknown' } }; },
+    squad_invite_list: function () { return { data: [] }; },
+    squad_invite_create: function () { throw sqErr('invites_disabled'); },
+    squad_invite_renew: function () { throw sqErr('invites_disabled'); },
+    squad_invite_revoke: function () { throw sqErr('invites_disabled'); },
     squad_set_archived: function (a) {
       if (!isOwner(a.p_id)) throw sqErr('owner_only');
       if (a.p_archived && !tbl('squads').some(function (s) { return !same(s.id, a.p_id) && !s.is_archived && isIn(s.id); })) throw sqErr('last_squad');

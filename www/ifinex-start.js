@@ -72,6 +72,20 @@
     if (!found) return;
     try { M.useServer(found, foundUrl); go(); } catch (e) { msg('Could not save these settings.', 'err'); }
   };
+  // v14.9: paste the WhatsApp/e-mail invite → server address + invitation token are taken from the link, the server is verified exactly like "Check server", then sign-in opens with the invited e-mail pre-filled.
+  $('btn-inv').onclick = async function () {
+    var b = this; msg('');
+    var m = String($('inv-link').value || '').match(/https:\/\/[^\s"'<>]+/i), tok = '', base = '';
+    try { var u = new URL(m && m[0]); tok = String(u.searchParams.get('invite') || '').toLowerCase(); base = normalize(u.origin + u.pathname); } catch (e) { return msg('That does not look like an invite link. Paste the whole message you received.', 'err'); }
+    if (!/^[0-9a-f]{64}$/.test(tok)) return msg('This link has no valid invitation code. Ask for a new invite.', 'err');
+    b.disabled = true; msg('Checking ' + new URL(base).host + ' …');
+    try {
+      var c = await getJson(base + 'ifinex-config.json');
+      if (!c || c.format !== 'ifinex-server' || !M.valid(c)) throw new Error('not_ifinex');
+      M.useServer(c, base); try { localStorage.setItem('ifx_invite', tok); } catch (e) {}
+      location.replace('bill-tracker.html?invite=' + tok);
+    } catch (e) { msg('Could not verify that server. Check your internet, or ask for a new invite.', 'err'); b.disabled = false; }
+  };
   $('btn-adv').onclick = function () { show($('adv'), $('adv').classList.contains('hide')); };
   $('btn-adv-go').onclick = function () {
     var c = { name: $('a-name').value.trim() || 'My server', supabaseUrl: $('a-url').value.trim(), supabaseKey: $('a-key').value.trim() };
