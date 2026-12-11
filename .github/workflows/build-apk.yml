@@ -46,6 +46,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+          cache: 'gradle'
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v5
@@ -133,7 +134,17 @@ jobs:
           IFX_KEY_ALIAS: ${{ secrets.IFX_KEY_ALIAS }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --stacktrace
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt $attempt of 3..."
+            if ./gradlew assembleRelease --stacktrace; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "::warning::Gradle failed on attempt $attempt (likely Maven Central 429 rate limit). Waiting 30s before retrying..."
+              sleep 30
+            fi
+          done
+          exit 1
 
       - name: Check the built APK (package, build number, signing certificate)
         id: fp
