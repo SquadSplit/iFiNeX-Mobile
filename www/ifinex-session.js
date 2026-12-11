@@ -18,7 +18,7 @@
   'use strict';
   var W = window;
   try { var _t = localStorage.getItem('ifx_theme'); if (_t && _t !== 'default') document.documentElement.setAttribute('data-theme', _t); } catch (e) {}   // no flash of the wrong theme on open
-  var KEY = (W.IFX_CFG && W.IFX_CFG.authKey) || 'squadsplit-auth-v1';   // v8.7: one storage name PER backend (the original project keeps the legacy name so nobody is logged out); a refresh token is never sent to a different server
+  var KEY = (W.IFX_SQ && W.IFX_SQ.shared && W.IFX_SQ.link && W.IFX_SQ.link.authKey) || (W.IFX_CFG && W.IFX_CFG.authKey) || 'squadsplit-auth-v1';   // v8.7: one storage name PER backend (the original project keeps the legacy name so nobody is logged out); a refresh token is never sent to a different server
   var IDB_NAME = 'ifinex-auth', IDB_STORE = 'kv';
 
   function prefs() {
@@ -69,7 +69,12 @@
   W.IFX_AUTH_KEY = KEY;
 
   // show the splash immediately (before the login form can flash) when this device holds a saved session
-  document.addEventListener('DOMContentLoaded', function () { try { if (localStorage.getItem(KEY)) W.ifxBootSplash(); } catch (e) {} });
+  // v15.0: moving between the Hub and Squad Split is a full page load. Remember that we just left an app page, so the next page can open at once
+  // from its cache (no "Restoring your session…" text, no waiting for the network). A cold start (app killed / first open) still shows the full splash.
+  var NAVK = 'ifx_nav_ts';
+  try { W.addEventListener('pagehide', function () { try { sessionStorage.setItem(NAVK, String(Date.now())); } catch (e) {} }); } catch (e) {}
+  W.ifxInternalNav = function () { try { var t = +sessionStorage.getItem(NAVK) || 0; return !!t && (Date.now() - t) < 180000; } catch (e) { return false; } };
+  document.addEventListener('DOMContentLoaded', function () { try { if (localStorage.getItem(KEY)) W.ifxBootSplash(W.ifxInternalNav() ? '' : undefined); } catch (e) {} });
 
   // Small helpers for values that must survive an app kill (replaces sessionStorage for the managed-account choice)
   W.ifxKeep = {
@@ -105,7 +110,7 @@
   W.ifxBootSplash = function (msg) {
     // v9.2: the SAME logo picture as the Android launch screen (emblem exactly in the screen centre, wordmark below) - no jump between the two
     overlay(logoImg() +
-      '<div style="position:absolute;left:0;right:0;top:calc(50% + min(240px,68vw)*.755 + 14px);font-weight:700;font-size:.85rem;color:#9aa3c7;padding:0 24px;">' + (msg || 'Restoring your session…') + '</div>' +
+      '<div style="position:absolute;left:0;right:0;top:calc(50% + min(240px,68vw)*.755 + 14px);font-weight:700;font-size:.85rem;color:#9aa3c7;padding:0 24px;">' + (msg === '' ? '' : (msg || 'Restoring your session…')) + '</div>' +
       '');
   };
   W.ifxBootOffline = function (retry, why) {

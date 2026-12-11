@@ -20,6 +20,7 @@
 <script src="vendor/supabase.js"></script>
 <script src="vendor/ifinex-local.js"></script>
 <script src="ifinex-session.js"></script>
+<script src="ifinex-getapp.js"></script>
 <script src="ifinex-alerts.js"></script>
 <script defer src="vendor/jspdf.umd.min.js"></script>
 <script defer src="vendor/jspdf.plugin.autotable.min.js"></script>
@@ -331,7 +332,9 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
       <div id="err2" class="error-msg"></div>
       <div id="succ2" class="success-msg"></div>
       <button class="btn btn-primary" id="btn-send-otp" onclick="sendOTP()">📨 Send OTP</button>
+      <div id="inv-banner" style="display:none;background:rgba(107,203,119,.1);border:1px solid rgba(107,203,119,.4);border-radius:12px;padding:12px 14px;margin-top:12px;font-size:.8rem;line-height:1.5"></div>
       <p style="text-align:center;font-size:.68rem;color:var(--muted);margin-top:12px;">One login for everything — Squad Split and your personal Bill Tracker.</p>
+      <div id="getapp-host" style="text-align:center;margin-top:10px"></div>
     </div>
     <div id="step-2" class="step">
       <div style="text-align:center;margin-bottom:20px;">
@@ -353,7 +356,7 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
       <div style="text-align:center;margin-bottom:16px;">
         <div style="font-size:2.5rem">🔒</div>
         <div style="font-weight:800;margin-top:8px;">Not added yet</div>
-        <div style="font-size:.8rem;color:var(--muted);margin-top:6px;">This email hasn't been added by an admin. Ask your admin to add you first.</div>
+        <div style="font-size:.8rem;color:var(--muted);margin-top:6px;">This email has not been added, and no valid invitation was found for it. Ask the person who invited you to send a new invite link (links expire).</div>
       </div>
       <button class="btn btn-ghost" onclick="showStep(1)">← Try another email</button>
     </div>
@@ -384,6 +387,9 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
     <div class="drawer-sec">Modules</div>
     <a class="drawer-item" href="bill-tracker.html">🧭 iFiNeX Hub</a>
     <button class="drawer-item" onclick="closeDrawer()">💸 Squad Split</button>
+    <button class="drawer-item" id="drawer-src" style="display:none;" onclick="closeDrawer();sqSwitchSource()"></button>
+    <button class="drawer-item" id="drawer-join" style="display:none;" onclick="closeDrawer();sqJoinPrompt()">🎟️ Join a shared squad (paste invite)</button>
+    <button class="drawer-item" id="drawer-getapp" style="display:none;" onclick="closeDrawer();ifxGetApp.go()">📲 Download Android app</button>
     <button class="drawer-item" id="drawer-squads" style="display:none;" onclick="closeDrawer();openSqSheet()">🏘️ Switch / create squad</button>
     <button class="drawer-item" onclick="closeDrawer();ifxDash.open('squad')">📊 Dashboard — all my squads</button>
     <button class="drawer-item" onclick="closeDrawer();ifxXfer.open('sq_expenses')">⇅ Excel import / export</button>
@@ -399,6 +405,7 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
 
   <!-- HOME -->
   <div id="page-home" class="page active">
+    <div id="sq-getapp" style="display:none"></div>
     <div id="demo-notice" style="display:none;"></div>
     <div id="sq-dash-host"></div>
     <div class="section-title">👥 The Squad</div>
@@ -580,8 +587,13 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
 
 <script>
 // ── CONFIG ─────────────────────────────────
-const SUPABASE_URL = IFX_CFG.supabaseUrl;   // v8.7: comes from ifinex-config.js (website: ifinex-config.json next to the pages · app: the server you chose)
-const SUPABASE_KEY = IFX_CFG.supabaseKey;
+// v15.0: SHARED-SQUAD source. A Standalone user (or someone on another server) who joined by an invite link keeps their own data and talks to the INVITING server
+// for squads only. IFX_SQ is decided in ifinex-config.js (before anything else loads).
+const SQ_SHARED = !!(window.IFX_SQ && IFX_SQ.shared), SQ_LINK = (window.IFX_SQ && IFX_SQ.link) || null;
+const SQ_LIB = (SQ_SHARED && window.__IFX_SUPABASE_LIB) || window.supabase;
+const SQ_AUTHKEY = SQ_SHARED ? SQ_LINK.authKey : IFX_CFG.authKey;
+const SUPABASE_URL = SQ_SHARED ? SQ_LINK.supabaseUrl : IFX_CFG.supabaseUrl;   // v8.7: comes from ifinex-config.js (website: ifinex-config.json next to the pages · app: the server you chose)
+const SUPABASE_KEY = SQ_SHARED ? SQ_LINK.supabaseKey : IFX_CFG.supabaseKey;
 
 const DEFAULT_MEMBERS = [
   {id:'khan',    name:'Khan',       email:'',emoji:'👑',color:'#4d96ff',isAdmin:true },
@@ -643,22 +655,23 @@ async function ifxBoot(){
     // Explicit, matching auth config — MUST equal bill-tracker.html's so a
     // session started on either page is recognized on the other.
     try{
-      sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{
-        auth:{ persistSession:true, autoRefreshToken:true, detectSessionInUrl:true, storageKey:IFX_CFG.authKey, storage:window.IFX_AUTH_STORAGE }
+      sb=SQ_LIB.createClient(SUPABASE_URL,SUPABASE_KEY,{
+        auth:{ persistSession:true, autoRefreshToken:true, detectSessionInUrl:true, storageKey:SQ_AUTHKEY, storage:window.IFX_AUTH_STORAGE }
       });
       isDemoMode=false;
     }catch(e){isDemoMode=true;}
   }
   buildOTPBoxes();
+  try{ sqInitSourceUi(); if(window.ifxGetApp) ifxGetApp.mount('getapp-host'); }catch(e){}
   // Security: never trust a cached "who's logged in" blob on its own — a
   // stale copy could show wrong admin status if permissions changed since.
   // The only real source of truth is a live, currently-valid Supabase
   // session, re-checked fresh against the database every single load.
   if(!isDemoMode&&sb){
     // v8.3 persistent login — see ifinex-session.js
-    ifxBootSplash('Restoring your session…');
+    ifxBootSplash(ifxInternalNav()?'':'Restoring your session…');   // v15.0: no splash text when you just came from another module
     const _ce=ifxCachedEmail(); let _hc=false; try{ _hc=!!(_ce && JSON.parse(localStorage.getItem('ifx_sqcache_'+_ce)||'null')); }catch(e){}
-    const R = await ifxRestoreSession(sb, _hc && !IMPERSONATE_PARAM ? 2500 : 0);   // v8.6: slow network + cached squad = open from cache after 2.5 s
+    const R = await ifxRestoreSession(sb, _hc && !IMPERSONATE_PARAM ? (ifxInternalNav()?1:2500) : 0);   // v8.6: slow network + cached squad = open from cache after 2.5 s
     if(R.session?.user?.email){
       currentEmail=R.session.user.email.toLowerCase();
       applyMyAppearance();
@@ -674,6 +687,7 @@ async function ifxBoot(){
     }
     if(R.offline){ ifxBootOffline(()=>location.reload(), R.error&&R.error.message); return; }
     sessionStorage.removeItem('sq_user'); // no live session — any old cache is meaningless
+    if(SQ_SHARED){ await sqSharedLogin(); return; }   // v15.0: the shared server has its own sign-in (the Hub belongs to the main mode)
     location.replace('bill-tracker.html');   // v8.8: the iFiNeX Hub owns the login; Squad Split is only entered from the Hub
     return;
   }
@@ -818,6 +832,7 @@ async function routeAfterLogin(silent){
     if(selectedId)finishLogin();else if(!silent)showStep(3);
     return;
   }
+  if(!window._sqClaimed){ window._sqClaimed=1; try{ const cr=await sb.rpc('squad_invite_claim'); if(cr&&cr.data&&cr.data.claimed){ try{localStorage.removeItem('ifx_invite');}catch(e){} } }catch(e){ console.warn('invite claim',e); } }   // v15.0: pending invitation(s) for this e-mail become access
   await loadMembers(); // v8.1: the roster is only readable after sign-in, so (re)load it here
   // If a delegate arrived here via a link from Bill Tracker while managing
   // someone else's account, route using THAT account — but only once
@@ -921,7 +936,8 @@ async function enterApp(){
   initAddForm();
   document.getElementById('inp-date').value=localDateStr(new Date());
   refresh();
-  if(typeof ifxAlertsResume==='function') ifxAlertsResume(); // v8.0: bring native background alerts back after a login
+  if(!SQ_SHARED&&typeof ifxAlertsResume==='function') ifxAlertsResume(); // v8.0: bring native background alerts back after a login
+  try{ sqSharedTag(); sqGuestBanner(); }catch(e){}
 }
 
 async function loadAllData(){
@@ -969,11 +985,12 @@ function updateExpSplit(){}
 // in the Android app, first forgets this phone's background-alert secret while the session still exists.
 async function logout(){
   if(!confirm('Log out?'))return;
-  try{ if(typeof ifxAlertsDisable==='function') await ifxAlertsDisable(true,true); }catch(e){}
+  try{ if(!SQ_SHARED&&typeof ifxAlertsDisable==='function') await ifxAlertsDisable(true,true); }catch(e){}
   try{ if(sb) await sb.auth.signOut(); }catch(e){ console.warn('signOut',e); }
   try{ Object.keys(localStorage).filter(k=>k.indexOf('ifx_sqcache_')===0).forEach(k=>localStorage.removeItem(k)); }catch(e){}
   sessionStorage.removeItem('sq_user');currentUser=null;
   selectedId=null;
+  if(SQ_SHARED){ location.reload(); return; }   // v15.0: signed out of the shared server only; your own data / main login are untouched
   location.replace('bill-tracker.html');   // v8.8: back to the Hub login
 }
 
@@ -1891,7 +1908,7 @@ function renderSquadEditor(el){
       <button class="btn-save-member" style="flex:1;margin-top:0;background:var(--card2);color:var(--text);border:1px solid var(--border)" onclick="SQ_EDIT=null;renderAdminSquads()">Cancel</button>
     </div>`;
 }
-function renderSquadEditorAfter(){ if(SQ_EDIT&&SQ_EDIT.id!=null&&!isDemoMode&&!(window.IFX_CFG&&IFX_CFG.mode==='standalone')) sqInvLoad(); }
+function renderSquadEditorAfter(){ if(SQ_EDIT&&SQ_EDIT.id!=null&&!invStandalone()) sqInvLoad(); }
 function sqToggle(id){
   sqSyncEdit(); const i=SQ_EDIT.members.indexOf(id);
   if(i>-1) SQ_EDIT.members.splice(i,1); else SQ_EDIT.members.push(id);
@@ -1908,14 +1925,63 @@ async function sqNewPerson(){
   if(!SQ_EDIT.members.includes(data)) SQ_EDIT.members.push(data);
   renderAdminSquads(); showToast('✅ '+name+' selected — press Save squad to finish');
 }
+
+
+// ── v15.0 SHARED-SQUAD SOURCE · join · app download ──
+function sqInviteTok(){ try{ const u=new URLSearchParams(location.search).get('invite'); const t=String(u||localStorage.getItem('ifx_invite')||'').toLowerCase(); return /^[0-9a-f]{64}$/.test(t)?t:''; }catch(e){ return ''; } }
+async function sqSharedLogin(){
+  ifxBootHide(); showStep(1);
+  const t=sqInviteTok(), b=document.getElementById('inv-banner'); if(!t||!b||!sb) return;
+  try{
+    const r=await sb.rpc('squad_invite_peek',{p_token:t}), d=r&&r.data; if(!d) return;
+    b.textContent=''; const line=(x,bold)=>{ const e=document.createElement(bold?'b':'span'); e.textContent=x; b.appendChild(e); };
+    if(d.state==='pending'){
+      line('🎉 '+(d.inviter||'Someone')+' invited you to the squad “'+(d.squad||'')+'”'+(d.role==='viewer'?' (view only)':'')+'.',true); b.appendChild(document.createElement('br'));
+      line('Sign in with '+d.email+' — we send a 6-digit code to that e-mail. Your own data on this phone is not touched.');
+      const inp=document.getElementById('email-input'); if(inp&&!inp.value) inp.value=d.email;
+    } else {
+      line({expired:'⏳ This invitation has expired.',revoked:'🚫 This invitation was cancelled.',accepted:'✅ Already used — just sign in with '+(d.email||'your e-mail')+'.'}[d.state]||'⚠️ This invitation link is not valid.',true);
+      if(d.state!=='accepted'){ b.appendChild(document.createElement('br')); line('Ask the person who invited you to send a new link.'); try{localStorage.removeItem('ifx_invite');}catch(e){} }
+    }
+    b.style.display='block';
+  }catch(e){ console.warn('peek',e); }
+}
+function sqInitSourceUi(){
+  if(isDemoMode||!sb) return;
+  const same=!!(SQ_LINK&&IFX_CFG.mode==='server'&&IFX_CFG.supabaseUrl===String(SQ_LINK.supabaseUrl||'').replace(/\/+$/,''));
+  const src=document.getElementById('drawer-src'), join=document.getElementById('drawer-join'), app=document.getElementById('drawer-getapp');
+  if(join) join.style.display='block';
+  if(app&&window.ifxGetApp&&ifxGetApp.visible()) app.style.display='block';
+  if(src&&SQ_LINK&&!same){
+    const nm=String(SQ_LINK.name||'shared server');
+    src.textContent=SQ_SHARED?(IFX_CFG.mode==='standalone'?'📱 Use my squads on this phone':'🏠 Use my own server squads'):'☁️ Use shared squads ('+nm+')';
+    src.style.display='block';
+  }
+}
+function sqSwitchSource(){ try{ localStorage.setItem('ifx_sq_src',SQ_SHARED?'main':'shared'); }catch(e){} location.reload(); }
+function sqJoinPrompt(){
+  const t=prompt('Paste the invite message or link you received:'); if(!t) return;
+  location.href='start.html?join='+encodeURIComponent(t.slice(0,2000));
+}
+function sqSharedTag(){ if(!SQ_SHARED) return; const h=document.getElementById('header-sub'); if(h) h.textContent=h.textContent+' · ☁️ shared squads ('+String(SQ_LINK.name||'server')+')'; }
+async function sqGuestBanner(){
+  try{
+    if(isDemoMode||!sb||!window.ifxGetApp||!ifxGetApp.visible()||localStorage.getItem('ifx_getapp_off')==='1') return;
+    const r=await sb.rpc('squad_invite_info'); if(!(r&&r.data&&r.data.guest)) return;
+    const h=document.getElementById('sq-getapp'); if(!h) return;
+    h.innerHTML='<div class="info-box" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:180px">📲 You can keep using this page, or install the Android app — same sign-in, same squads.</div><button class="btn-save-member" style="margin:0;width:auto;padding:8px 14px" onclick="ifxGetApp.go()">Download app</button><button class="btn-save-member" style="margin:0;width:auto;padding:8px 12px;background:var(--card2);color:var(--muted);border:1px solid var(--border)" onclick="try{localStorage.setItem(\'ifx_getapp_off\',\'1\')}catch(e){};this.parentNode.parentNode.style.display=\'none\'">✕</button></div>';
+    h.style.display='block';
+  }catch(e){}
+}
+
 // ── v14.9 INVITATIONS (owner → e-mail / WhatsApp / link; invitee signs in with the invited e-mail) ──
 let SQ_INV=[], INV_OUT=[];
-function invStandalone(){ return isDemoMode||!sb||(window.IFX_CFG&&IFX_CFG.mode==='standalone'); }
-function invBase(){ try{ const s=String((window.IFX_CFG&&IFX_CFG.site)||''); if(/^https:\/\//.test(s)) return s.replace(/\/*$/,'/'); }catch(e){} return location.origin+location.pathname.replace(/[^/]*$/,''); }
+function invStandalone(){ return isDemoMode||!sb||(!SQ_SHARED&&window.IFX_CFG&&IFX_CFG.mode==='standalone'); }
+function invBase(){ try{ const s=String(SQ_SHARED?(SQ_LINK.site||''):((window.IFX_CFG&&IFX_CFG.site)||'')); if(/^https:\/\//.test(s)) return s.replace(/\/*$/,'/'); }catch(e){} return location.origin+location.pathname.replace(/[^/]*$/,''); }
 function invLink(tok){ return invBase()+'bill-tracker.html?invite='+tok; }
 function invText(name,email,tok,sqName){
   const me=(currentUser&&currentUser.name)||'A friend';
-  return 'Hi'+(name?' '+name:'')+'! '+me+' invited you to the squad “'+sqName+'” on iFiNeX (shared expenses).\n\n1) Open: '+invLink(tok)+'\n2) Sign in with THIS e-mail: '+email+' (a 6-digit code is sent to it — no password)\n\nOn Android? Install the iFiNeX app, tap “Server”, and paste the link above into “I have an invite link”.\nThe link works for a limited time.';
+  return 'Hi'+(name?' '+name:'')+'! '+me+' invited you to the squad “'+sqName+'” on iFiNeX (shared expenses).\n\n1) Open: '+invLink(tok)+'\n2) Sign in with THIS e-mail: '+email+' (a 6-digit code is sent to it — no password)\n\nNo app needed: the link works in your phone browser, and that page also has a “Get the Android app” button. In the app, paste the whole message into “I have an invite link” on the first screen (works even if you use the app Standalone — your own data stays on your phone).\nThe link works for a limited time.';
 }
 function invCardHtml(e){
   if(invStandalone()) return '<div class="info-box">Invitations need a Server connection. In Standalone mode the data stays on this one phone, so nobody else can join.</div>';

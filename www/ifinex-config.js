@@ -66,6 +66,11 @@
   }
 
   W.IFX_CFG = cfg;
+  // v15.0: a "shared squad link" = a second, squad-only connection to ANOTHER server (the one that invited you). It never replaces your main mode
+  // (Standalone keeps its data on the phone; a server user keeps their own server). squad.html reads W.IFX_SQ to decide which backend it talks to.
+  var sqlink = jparse(ls('ifx_sq_link')); if (!validCfg(sqlink)) sqlink = null;
+  var sqshared = !!(sqlink && page === 'squad.html' && ls('ifx_sq_src') === 'shared' && !(mode === 'server' && cfg.ok && cfg.supabaseUrl === sqlink.supabaseUrl.replace(/\/+$/, '')));
+  W.IFX_SQ = { link: sqlink, shared: sqshared };
 
   // ---- native app, nothing chosen yet (or server mode without a stored server) → the chooser. Stop this page completely. ----
   if (isNative && !onStart && (mode === null || (mode === 'server' && !cfg.ok))) {
@@ -79,12 +84,13 @@
   // ---- Content-Security-Policy tightened to exactly this backend (the static policy in each page is the loose baseline; policies combine = the strictest wins) ----
   try {
     var origin = cfg.ok && mode === 'server' ? cfg.supabaseUrl : '';
+    if (sqshared) origin += ' ' + sqlink.supabaseUrl.replace(/\/+$/, '') + ' ' + sqlink.supabaseUrl.replace(/\/+$/, '').replace(/^https:/, 'wss:');   // v15.0: the shared-squad server
     var ws = origin ? origin.replace(/^https:/, 'wss:') : '';
     var gcfg = cfg.google && cfg.google.clientId;
     var goog = gcfg ? ' https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com' : '';
     try { if (gcfg && cfg.google.tokenProxy) goog += ' ' + new URL(cfg.google.tokenProxy).origin; } catch (e2) { }   // v14.3: the server function that holds the Google client secret
     if (!onStart) {
-      var csp = "connect-src 'self' " + origin + ' ' + ws + goog + "; img-src 'self' data: blob: " + origin + ';';
+      var csp = "connect-src 'self' https://api.github.com " + origin + ' ' + ws + goog + "; img-src 'self' data: blob: " + origin + ';';
       D.write('<meta http-equiv="Content-Security-Policy" content="' + csp.replace(/"/g, '') + '">');
     }
   } catch (e) { }
@@ -102,6 +108,13 @@
       var keep = { format: 'ifinex-server', version: 1, name: String(c.name || 'iFiNeX').slice(0, 60), site: String(c.site || serverUrl || ''), url: serverUrl || c.site || '', supabaseUrl: c.supabaseUrl.replace(/\/+$/, ''), supabaseKey: c.supabaseKey, google: c.google || null, savedAt: new Date().toISOString() };
       ls('ifx_server', JSON.stringify(keep)); ls('ifx_mode', 'server');
       if (keep.google && keep.google.clientId) ls('ifx_google_cfg', JSON.stringify(keep.google));
+    },
+    // v15.0: remember the inviting server for Squad Split ONLY. The main mode (standalone / own server) is not touched.
+    linkShared: function (c, base) {
+      if (!validCfg(c)) throw new Error('bad_config');
+      var su = c.supabaseUrl.replace(/\/+$/, '');
+      ls('ifx_sq_link', JSON.stringify({ format: 'ifinex-server', version: 1, name: String(c.name || 'iFiNeX').slice(0, 60), site: String(c.site || base || ''), supabaseUrl: su, supabaseKey: c.supabaseKey, authKey: 'ifx-sqauth-' + hash(su) }));
+      ls('ifx_sq_src', 'shared');
     },
     useStandalone: function () { this.purgeCaches(); ls('ifx_mode', 'standalone'); },
     forget: function () { ls('ifx_mode', null); },

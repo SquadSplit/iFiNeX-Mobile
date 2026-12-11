@@ -594,6 +594,7 @@
     removeChannel: function () {},
     functions: { invoke: async function () { return { data: null, error: { message: 'Email reports need the internet and the cloud edition.' } }; } }
   };
+  W.__IFX_SUPABASE_LIB = W.supabase;   // v15.0: keep the real library — Squad Split can open a second, server-backed client for a shared squad
   W.supabase = { createClient: function () { return client; } };
 
   // ── backup / restore API ─────────────────────────────────────────────────────

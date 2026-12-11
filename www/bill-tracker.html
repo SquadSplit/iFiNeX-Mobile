@@ -19,6 +19,7 @@
 <script src="vendor/supabase.js"></script>
 <script src="vendor/ifinex-local.js"></script>
 <script src="ifinex-session.js"></script>
+<script src="ifinex-getapp.js"></script>
 <script src="ifinex-alerts.js"></script>
 <!-- v7.3: report export libraries. Both are optional at runtime — the
      in-portal report never depends on them, only the ⬇️ PDF / ⬇️ Excel
@@ -405,6 +406,7 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
       <label class="form-label">Your email</label>
       <input type="email" class="form-input" id="email-input" placeholder="you@example.com" autocomplete="email">
       <button class="btn btn-primary" id="btn-send-otp" onclick="sendOTP()">Send Code →</button>
+      <div id="getapp-host" style="text-align:center;margin-top:12px"></div>
       <div id="inv-banner" style="display:none;background:rgba(107,203,119,.1);border:1px solid rgba(107,203,119,.4);border-radius:12px;padding:12px 14px;margin-top:12px;font-size:.8rem;line-height:1.5"></div>
       <p style="text-align:center;font-size:.72rem;color:var(--muted);">Only emails added by your admin, or invited to a squad, can sign in</p>
     </div>
@@ -1182,13 +1184,14 @@ async function ifxBoot(){
     document.getElementById('ow-month').value = viewMonth;
     buildOTPBoxes();
     ifxInviteInit();   // v14.9: squad invitation link (?invite=…)
+    try{ if(window.ifxGetApp) ifxGetApp.mount('getapp-host'); }catch(e){}   // v15.0: website visitors can download the Android app
     registerServiceWorker(); // registration only — no permission prompt yet, that's a deliberate user action
 
     // v8.3 persistent login: restore the stored session (3 storage places, retries, never falls back to the login form
     // because of a slow network). The login form only appears when there is genuinely no session.
-    ifxBootSplash('Restoring your session…');
+    ifxBootSplash(ifxInternalNav()?'':'Restoring your session…');   // v15.0: no splash text when you just came from Squad Split
     const _ce = ifxCachedEmail();
-    const R = await ifxRestoreSession(sb, (_ce && ifxKeep.get('prof_'+_ce)) ? 2500 : 0);   // v8.6: slow network + cached profile = open from cache after 2.5 s
+    const R = await ifxRestoreSession(sb, (_ce && ifxKeep.get('prof_'+_ce)) ? (ifxInternalNav()?1:2500) : 0);   // v8.6: slow network + cached profile = open from cache after 2.5 s
     if (R.session?.user?.email) {
       currentEmail = R.session.user.email.toLowerCase();
       sessionStorage.setItem('bt_email', currentEmail);

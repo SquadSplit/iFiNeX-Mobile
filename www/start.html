@@ -57,9 +57,6 @@ button:disabled{opacity:.55}
     <div class="msg" id="msg"></div>
     <div class="found hide" id="found"></div>
     <button class="p hide" id="btn-use">Use this server</button>
-    <label for="inv-link">🎟️ I have an invite link</label>
-    <input id="inv-link" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the invite message or link here">
-    <button class="p" id="btn-inv">Join with invite</button>
     <button class="q" id="btn-adv">Advanced: type the database address and key myself</button>
     <div class="hide" id="adv">
       <label for="a-name">Name (optional)</label><input id="a-name" placeholder="My group">
@@ -73,6 +70,14 @@ button:disabled{opacity:.55}
     <h2>📱 Standalone — this phone only</h2>
     <p>Everything stays on this phone. No account, no login, no internet needed. Back up to a file any time (and optionally to your Google Drive).</p>
     <button id="btn-sa">Use standalone</button>
+  </div>
+
+  <div class="card" id="c-inv">
+    <h2>🎟️ Got an invite link?</h2>
+    <p>Someone invited you to a squad. Paste their message or link. You can be <b>Standalone</b> or on <b>any server</b> — your own data stays as it is; only the invited squads are shared.</p>
+    <input id="inv-link" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the invite message or link here">
+    <button class="p" id="btn-inv">Join the squad</button>
+    <div class="msg" id="msg-inv"></div>
   </div>
 
   <button class="q hide" id="btn-cancel">← Keep my current setting</button>

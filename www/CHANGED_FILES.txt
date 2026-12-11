@@ -1,0 +1,2 @@
+v15.0 web: CHANGED bill-tracker.html, squad.html, start.html, ifinex-start.js, ifinex-config.js, ifinex-session.js, ifinex-update.js, ifinex-version.json, vendor/ifinex-local.js. NEW ifinex-getapp.js.
+Upload everything: safe.
