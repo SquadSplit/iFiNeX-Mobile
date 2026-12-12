@@ -1503,13 +1503,33 @@ function renderAdminMembers(){
       </div>
       <div style="display:flex;gap:8px;margin-top:6px;">
         <button class="btn-save-member" onclick="saveMember(${esc(i)})" style="flex:1">💾 Save</button>
+        ${m.id!==currentUser.id&&(sqById(ACTIVE_SQUAD)?.roles||{})[m.id]!=='owner'?`<button onclick="memberInvite(${esc(i)})" title="Invite by WhatsApp / e-mail" style="padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-weight:800;cursor:pointer;">📨 Invite</button>`:''}
         ${m.email?`<button onclick="adminSendSquadReport('${esc(jsq(m.id))}','${esc(jsq(m.email))}')" title="Email this member's report" style="padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-weight:800;cursor:pointer;">📧</button>`:''}
         ${MEMBERS.length>1&&m.id!==currentUser.id?`<button onclick="removeMember(${esc(i)})" style="padding:8px 14px;border-radius:10px;border:none;background:rgba(255,107,107,.15);color:var(--red);font-weight:800;cursor:pointer;border:1px solid rgba(255,107,107,.3)">🗑️</button>`:''}
       </div>
+      <div id="mem-inv-${esc(i)}"></div>
     </div>`).join('')}
   <button onclick="addNewMember()" style="width:100%;padding:14px;border-radius:14px;border:2px dashed var(--border);background:transparent;color:var(--accent2);font-family:'Fredoka One',cursive;font-size:1rem;cursor:pointer;margin-top:8px">
     ➕ Add New Member
   </button>`;
+}
+// v15.2: invite an EXISTING squad member (type/save their e-mail first, then send the private link by WhatsApp / e-mail / copy)
+async function memberInvite(i){
+  const m=MEMBERS[i]; if(!m) return;
+  if(invStandalone()){ alert('Invitations need a Server connection. In Standalone mode the data stays on this one phone, so nobody else can join.'); return; }
+  const inp=document.getElementById('em-email-'+i), email=((inp&&inp.value)||'').trim().toLowerCase();
+  if(!email){ alert('⚠️ Type this person\'s e-mail address first, then press 📨 Invite.'); if(inp) inp.focus(); return; }
+  if(String(m.email||'').toLowerCase()!==email||document.getElementById('em-name-'+i).value.trim()!==m.name){ await saveMember(i); const again=MEMBERS[i]; if(!again||String(again.email||'').toLowerCase()!==email) return; }
+  const{data,error}=await sb.rpc('squad_invite_create',{p_squad:ACTIVE_SQUAD,p_name:MEMBERS[i].name,p_email:email,p_role:'member'});
+  if(error){ alert(sqErrMsg(error)); return; }
+  INV_OUT=[{name:data.name,email:data.email,token:data.token,role:data.role}];
+  const el=document.getElementById('mem-inv-'+i); if(!el) return;
+  el.innerHTML='<div style="margin-top:8px"><div class="edit-label">Send this private link to '+esc(data.name)+'</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+
+   '<button class="btn-save-member" style="flex:1;margin-top:0;background:#25d366;color:#04210d" onclick="invAct(\'wa\',0)">💬 WhatsApp</button>'+
+   '<button class="btn-save-member" style="flex:1;margin-top:0" onclick="invAct(\'mail\',0)">✉️ E-mail</button>'+
+   '<button class="btn-save-member" style="flex:1;margin-top:0;background:var(--card2);color:var(--text);border:1px solid var(--border)" onclick="invAct(\'copy\',0)">📋 Copy</button>'+
+   '<button class="btn-save-member" style="flex:1;margin-top:0;background:var(--card2);color:var(--text);border:1px solid var(--border)" onclick="invAct(\'share\',0)">↗️ Share…</button></div></div>';
+  showToast('✅ Invite link ready for '+data.name);
 }
 async function adminSendSquadReport(memberId,toEmail){
   if(isDemoMode||!sb){showToast('📧 Needs the live database');return;}
@@ -1770,7 +1790,11 @@ function sqErrMsg(err){
   if(/bad_amount/.test(m)) return '⚠️ Amount must be above 0.';
   if(/need_split/.test(m)) return '⚠️ Tick at least one person in the split.';
   if(/email_not_registered/.test(m)) return '⚠️ That e-mail is not an iFiNeX user yet. Use the 📨 Invite by e-mail card below instead — the person joins with a link, no admin needed.';
-  if(/email_locked/.test(m)) return '⛔ An e-mail address cannot be changed here.';
+  if(/email_locked/.test(m)) return '⛔ This person already has an e-mail. To change it, remove them from the squad and invite the new e-mail.';
+  if(/email_in_use/.test(m)) return '⚠️ That e-mail already belongs to another person in your list. Add that person to the squad instead (Squads tab).';
+  if(/member_not_in_squad/.test(m)) return '⚠️ That person is not in this squad.';
+  if(/own_email/.test(m)) return '⚠️ That is your own e-mail address.';
+  if(/bad_email/.test(m)) return '⚠️ That does not look like an e-mail address.';
   if(/cannot_remove_owner/.test(m)) return '⚠️ The squad owner cannot be removed.';
   if(/already_closed/.test(m)) return '⚠️ That month is already closed.';
   if(/not_closed/.test(m)) return '⚠️ That month is not closed.';
@@ -1838,8 +1862,17 @@ async function switchSquad(id){
 
 // ---- a person's own details (name / e-mail / emoji / colour) ----
 async function savePerson(p){
-  const ap=ALL_PEOPLE.find(x=>x.id===p.id); if(ap) Object.assign(ap,{name:p.name,email:p.email,emoji:p.emoji,color:p.color});
+  const ap=ALL_PEOPLE.find(x=>x.id===p.id), oldEmail=String((ap&&ap.email)||'').trim().toLowerCase(), newEmail=String(p.email||'').trim().toLowerCase();
+  if(ap) Object.assign(ap,{name:p.name,email:p.email,emoji:p.emoji,color:p.color});
   if(SQUAD_LEGACY||isDemoMode||!sb){ await saveMembers(); return true; }
+  // v15.2: adding an e-mail to a person who has none goes through a safe server function (the table's own rule only lets people edit THEIR OWN e-mail)
+  if(oldEmail===''&&newEmail!==''&&ACTIVE_SQUAD!=null){
+    const u=await sb.from('members_config').update({name:p.name,emoji:p.emoji,color:p.color}).eq('id',p.id).select('id');   // e-mail is still empty here, so this passes the row rule for people you added
+    if(u.error){ if(ap) ap.email=''; alert(sqErrMsg(u.error)); return false; }
+    const r=await sb.rpc('squad_person_set_email',{p_squad:ACTIVE_SQUAD,p_member:p.id,p_email:newEmail});
+    if(r.error){ if(ap) ap.email=''; p.email=''; alert(sqErrMsg(r.error)); return false; }
+    p.email=newEmail; if(ap) ap.email=newEmail; persistSquadCache(); return true;
+  }
   const{data,error}=await sb.from('members_config').update({name:p.name,email:p.email||'',emoji:p.emoji,color:p.color}).eq('id',p.id).select('id');
   if(error){ alert(sqErrMsg(error)); return false; }
   if(!data||!data.length){ alert('⛔ You can only edit your own details, or people you added without an e-mail.'); return false; }
@@ -2016,7 +2049,7 @@ function renderInvOut(fails){
 }
 async function invCopy(t){ try{ await navigator.clipboard.writeText(t); showToast('📋 Invite copied — paste it in any chat'); }catch(e){ prompt('Copy this invite:',t); } }
 function invAct(kind,i){
-  const o=INV_OUT[i]; if(!o) return; const sqName=(sqById(SQ_EDIT&&SQ_EDIT.id)||{}).name||'';
+  const o=INV_OUT[i]; if(!o) return; const sqName=(sqById((SQ_EDIT&&SQ_EDIT.id)||ACTIVE_SQUAD)||{}).name||'';
   const t=invText(o.name,o.email,o.token,sqName);
   if(kind==='wa') window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank','noopener');
   else if(kind==='mail') location.href='mailto:'+o.email+'?subject='+encodeURIComponent('Join our squad on iFiNeX')+'&body='+encodeURIComponent(t);
