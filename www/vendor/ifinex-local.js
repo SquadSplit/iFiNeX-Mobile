@@ -337,6 +337,7 @@
     squad_invite_claim: function () { return { data: { claimed: 0, squads: [], guest: false, registered: true } }; },
     squad_invite_peek: function () { return { data: { state: 'unknown' } }; },
     squad_person_set_email: function () { throw sqErr('invites_disabled'); },
+    squad_person_update: function () { throw sqErr('owner_only'); },
     squad_invite_list: function () { return { data: [] }; },
     squad_invite_create: function () { throw sqErr('invites_disabled'); },
     squad_invite_renew: function () { throw sqErr('invites_disabled'); },

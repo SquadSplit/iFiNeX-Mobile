@@ -389,6 +389,7 @@ html{max-width:100%;overflow-x:hidden;}body{max-width:100%;overflow-x:visible;}
     <button class="drawer-item" onclick="closeDrawer()">💸 Squad Split</button>
     <button class="drawer-item" id="drawer-src" style="display:none;" onclick="closeDrawer();sqSwitchSource()"></button>
     <button class="drawer-item" id="drawer-join" style="display:none;" onclick="closeDrawer();sqJoinPrompt()">🎟️ Join a shared squad (paste invite)</button>
+    <button class="drawer-item" onclick="closeDrawer();ifxGetApp.share()">📤 Share this app (download link)</button>
     <button class="drawer-item" id="drawer-getapp" style="display:none;" onclick="closeDrawer();ifxGetApp.go()">📲 Download Android app</button>
     <button class="drawer-item" id="drawer-squads" style="display:none;" onclick="closeDrawer();openSqSheet()">🏘️ Switch / create squad</button>
     <button class="drawer-item" onclick="closeDrawer();ifxDash.open('squad')">📊 Dashboard — all my squads</button>
@@ -1793,6 +1794,8 @@ function sqErrMsg(err){
   if(/email_locked/.test(m)) return '⛔ This person already has an e-mail. To change it, remove them from the squad and invite the new e-mail.';
   if(/email_in_use/.test(m)) return '⚠️ That e-mail already belongs to another person in your list. Add that person to the squad instead (Squads tab).';
   if(/member_not_in_squad/.test(m)) return '⚠️ That person is not in this squad.';
+  if(/person_owns_details/.test(m)) return '⛔ This person has their own iFiNeX account, so only they can change their name, emoji and colour.';
+  if(/bad_name/.test(m)) return '⚠️ Name cannot be empty.';
   if(/own_email/.test(m)) return '⚠️ That is your own e-mail address.';
   if(/bad_email/.test(m)) return '⚠️ That does not look like an e-mail address.';
   if(/cannot_remove_owner/.test(m)) return '⚠️ The squad owner cannot be removed.';
@@ -1863,19 +1866,32 @@ async function switchSquad(id){
 // ---- a person's own details (name / e-mail / emoji / colour) ----
 async function savePerson(p){
   const ap=ALL_PEOPLE.find(x=>x.id===p.id), oldEmail=String((ap&&ap.email)||'').trim().toLowerCase(), newEmail=String(p.email||'').trim().toLowerCase();
+  const prev=ap?{name:ap.name,email:ap.email,emoji:ap.emoji,color:ap.color}:null;
+  const undo=()=>{ if(ap&&prev) Object.assign(ap,prev); };
   if(ap) Object.assign(ap,{name:p.name,email:p.email,emoji:p.emoji,color:p.color});
   if(SQUAD_LEGACY||isDemoMode||!sb){ await saveMembers(); return true; }
-  // v15.2: adding an e-mail to a person who has none goes through a safe server function (the table's own rule only lets people edit THEIR OWN e-mail)
-  if(oldEmail===''&&newEmail!==''&&ACTIVE_SQUAD!=null){
-    const u=await sb.from('members_config').update({name:p.name,emoji:p.emoji,color:p.color}).eq('id',p.id).select('id');   // e-mail is still empty here, so this passes the row rule for people you added
-    if(u.error){ if(ap) ap.email=''; alert(sqErrMsg(u.error)); return false; }
+  // v15.2/15.3: the table's own rule lets a person edit only THEIR OWN row. Squad owners edit the people in their squad through two safe server functions.
+  const viaOwner=async()=>sb.rpc('squad_person_update',{p_squad:ACTIVE_SQUAD,p_member:p.id,p_name:p.name,p_emoji:p.emoji,p_color:p.color});
+  if(oldEmail===''&&newEmail!==''&&ACTIVE_SQUAD!=null){            // adding an e-mail to a person who has none
+    const u=await viaOwner();
+    if(u.error&&!/person_owns_details/.test(String(u.error.message||''))){ undo(); alert(sqErrMsg(u.error)); return false; }
     const r=await sb.rpc('squad_person_set_email',{p_squad:ACTIVE_SQUAD,p_member:p.id,p_email:newEmail});
-    if(r.error){ if(ap) ap.email=''; p.email=''; alert(sqErrMsg(r.error)); return false; }
+    if(r.error){ undo(); p.email=''; alert(sqErrMsg(r.error)); return false; }
     p.email=newEmail; if(ap) ap.email=newEmail; persistSquadCache(); return true;
   }
-  const{data,error}=await sb.from('members_config').update({name:p.name,email:p.email||'',emoji:p.emoji,color:p.color}).eq('id',p.id).select('id');
-  if(error){ alert(sqErrMsg(error)); return false; }
-  if(!data||!data.length){ alert('⛔ You can only edit your own details, or people you added without an e-mail.'); return false; }
+  if(oldEmail===newEmail){                                          // name / emoji / colour only
+    const d=await sb.from('members_config').update({name:p.name,email:p.email||'',emoji:p.emoji,color:p.color}).eq('id',p.id).select('id');   // works for your own row
+    if(!d.error&&d.data&&d.data.length){ persistSquadCache(); return true; }
+    if(ACTIVE_SQUAD!=null){
+      const u=await viaOwner();
+      if(!u.error){ persistSquadCache(); return true; }
+      undo(); alert(/person_owns_details/.test(String(u.error.message||''))?'⛔ This person has their own iFiNeX account, so only they can change their name, emoji and colour.':sqErrMsg(u.error)); return false;
+    }
+    undo(); alert('⛔ You can only edit your own details, or people you added.'); return false;
+  }
+  const{data,error}=await sb.from('members_config').update({name:p.name,email:p.email||'',emoji:p.emoji,color:p.color}).eq('id',p.id).select('id');   // changing an existing e-mail: only possible on your own row
+  if(error){ undo(); alert(sqErrMsg(error)); return false; }
+  if(!data||!data.length){ undo(); alert('⛔ An e-mail that is already saved cannot be changed here. Remove the person from the squad and invite the new e-mail.'); return false; }
   persistSquadCache(); return true;
 }
 

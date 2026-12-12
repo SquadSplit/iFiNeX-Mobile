@@ -16,8 +16,18 @@
       return { tag: j.tag_name || '', url: apks.length ? apks[0].browser_download_url : '' };
     } catch (e) { return null; }
   }
+  var SITE = 'https://squadsplit.github.io';   // fixed: inside the Android app location.origin is not a public address
+  function shareText() { return 'Get the iFiNeX app (Android) — tap to download: ' + SITE + '/get-app.html'; }
   var api = {
     repo: REPO,
+    shareUrl: SITE + '/get-app.html',
+    // Share this app: opens the phone's share sheet; the link opens a page that goes straight to the newest APK download
+    share: async function () {
+      var t = shareText();
+      try { if (navigator.share) { await navigator.share({ title: 'iFiNeX app', text: t, url: SITE + '/get-app.html' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+      try { await navigator.clipboard.writeText(t); toast('📋 App download link copied — paste it in any chat'); return; } catch (e) {}
+      try { W.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank', 'noopener'); } catch (e) { W.prompt('Copy this link:', t); }
+    },
     visible: function () { return !isNative(); },
     latest: latest,
     go: async function () {
